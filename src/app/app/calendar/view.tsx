@@ -7,6 +7,7 @@ import { Modal } from "@/components/modal";
 import { PageHeader } from "@/components/page-header";
 import { api } from "@/lib/api";
 import { useSession } from "@/lib/session";
+import { GoogleCard, type GoogleStatus } from "./google-card";
 
 /* ---------- API shapes (backend/src/calendar) ---------- */
 
@@ -30,7 +31,7 @@ interface Data {
   counts: { printers: number; printing: number; paused: number; harvest: number; idle: number; failed: number; offline: number };
   kpis: { finishingToday: number; readyToHarvest: number; idleNow: number; failedNow: number; nextFinish: { printer: string; at: string; inMinutes: number } | null };
   settings: Settings; locations: Loc[]; multiLocation: boolean; nextJobsKnown: boolean;
-  google: { connected: boolean; note: string }; feed: Feed;
+  google: GoogleStatus; feed: Feed;
 }
 
 /** The address calendar apps read: the same API this page talks to. */
@@ -246,7 +247,7 @@ function Subscribe({ data, isOwner, onChange, onError }: { data: Data; isOwner: 
     <section className="card p-5 flex flex-col gap-3 min-w-0">
       <div className="flex items-center gap-2.5">
         <span className="chip"><Icon name="cal" size={16} /></span>
-        <h2 className="text-[14px] font-semibold tracking-tight">Subscribe in Google Calendar / phone</h2>
+        <h2 className="text-[14px] font-semibold tracking-tight">Calendar link (view only)</h2>
       </div>
       {data.feed.enabled ? (
         <>
@@ -258,7 +259,7 @@ function Subscribe({ data, isOwner, onChange, onError }: { data: Data; isOwner: 
             <li>Google Calendar on a computer: Other calendars → + → <b className="font-semibold text-fg">From URL</b>, paste the link.</li>
             <li>iPhone: Settings → Calendar → Accounts → Add Account → Other → <b className="font-semibold text-fg">Add Subscribed Calendar</b>.</li>
           </ol>
-          <p className="text-[12.5px] text-mut">Calendar apps re-read the link on their own schedule (Google can take several hours), so this page is always the most current. Anyone with the link can see the agenda.</p>
+          <p className="text-[12.5px] text-mut">Calendar apps re-read the link on their own schedule (Google can take several hours), so this page is always the most current. Google may not ring reminders for a calendar added by link: connect Google Calendar above for that. Anyone with the link can see the agenda.</p>
           {localOnly && <p className="rounded-lg border border-att/40 bg-att/10 px-3 py-2 text-[12.5px] text-attfg">This link points at this computer. Google and phones can only read it once LayerOne is hosted on a public address.</p>}
           <div className="flex flex-wrap items-center gap-2 pt-1">
             {data.feed.createdAt && <span className="text-[12px] text-mut mr-auto">Link created {shortDate(data.feed.createdAt)}</span>}
@@ -272,16 +273,12 @@ function Subscribe({ data, isOwner, onChange, onError }: { data: Data; isOwner: 
         </>
       ) : (
         <>
-          <p className="text-[13px] text-mut">Create one private link for the farm. The team adds it once in Google Calendar or on a phone and sees every plate finish there, with a reminder {data.settings.reminderMinutes > 0 ? `${data.settings.reminderMinutes} minutes before` : "switched off"}.</p>
+          <p className="text-[13px] text-mut">Create one private link for the farm. The team adds it once in Google Calendar or on a phone and sees every plate finish there. For reminders that ring, use Google Calendar above.</p>
           {isOwner
             ? <button className="btn btn-pri self-start" disabled={busy} onClick={() => change("POST")}><Icon name="plus" size={15} />Create calendar link</button>
             : <p className="text-[12.5px] text-mut">Only the owner can create the link. Ask them to create it here.</p>}
         </>
       )}
-      <div className="flex items-start gap-2 border-t border-line pt-3 text-[12.5px] text-mut">
-        <span className="dot dot-attention mt-1" />
-        <span>{data.google.note}</span>
-      </div>
     </section>
   );
 }
@@ -442,6 +439,7 @@ export default function CalendarView() {
                   <Timeline data={data} />
                 </div>
                 <div className="flex flex-col gap-4 min-w-0">
+                  <GoogleCard google={data.google} isOwner={role === "tenant_admin"} canSync={canEdit} reminderMinutes={data.settings.reminderMinutes} onChange={load} onError={setError} />
                   <Subscribe data={data} isOwner={role === "tenant_admin"} onChange={load} onError={setError} />
                   {!data.nextJobsKnown && (
                     <section className="card p-5 text-[12.5px] text-mut">
