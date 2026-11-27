@@ -1,0 +1,388 @@
+@import "tailwindcss";
+
+/* ------------------------------------------------------------------
+   Theme tokens. Light is the default; dark applies when <html> has
+   data-theme="dark" (set before paint by the script in layout.tsx).
+   ------------------------------------------------------------------ */
+:root {
+  color-scheme: light;
+  --page: #f7f8fa;
+  --bg: #f7f8fa;
+  --s1: #ffffff;
+  --s2: #f3f4f6;
+  --s3: #e9ebef;
+  --line: #e4e6eb;
+  --fg: #111827;
+  --mut: #5b6472;
+  --dim: #8b93a1;
+  --pri: #2563eb;
+  --pri2: #1d4ed8;
+  --priink: #ffffff;
+  --urg: #dc2626;
+  --att: #d97706;
+  --info: #0284c7;
+  --ok: #16a34a;
+  --urgfg: #b91c1c;
+  --attfg: #92400e;
+  --infofg: #075985;
+  --okfg: #166534;
+  --shadow: 0 1px 2px #1118270a;
+  --shadow-lg: 0 12px 32px -12px #11182733;
+  --glow-a: #2563eb14;
+  --glow-b: #2563eb0a;
+  --grid: #1118270a;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #0e1014;
+  --bg: #0e1014;
+  --s1: #15181e;
+  --s2: #1b1f27;
+  --s3: #262b35;
+  --line: #252a33;
+  --fg: #e8eaee;
+  --mut: #98a1b0;
+  --dim: #6b7482;
+  --pri: #5b8dff;
+  --pri2: #3b6ff0;
+  --priink: #ffffff;
+  --urg: #ef4444;
+  --att: #f59e0b;
+  --info: #38bdf8;
+  --ok: #22c55e;
+  --urgfg: #fca5a5;
+  --attfg: #fcd34d;
+  --infofg: #7dd3fc;
+  --okfg: #86efac;
+  --shadow: 0 1px 2px #00000050;
+  --shadow-lg: 0 16px 40px -16px #000000;
+  --glow-a: #5b8dff14;
+  --glow-b: #5b8dff0a;
+  --grid: #ffffff08;
+}
+
+@theme inline {
+  --color-page: var(--page);
+  --color-bg: var(--bg);
+  --color-s1: var(--s1);
+  --color-s2: var(--s2);
+  --color-s3: var(--s3);
+  --color-line: var(--line);
+  --color-fg: var(--fg);
+  --color-mut: var(--mut);
+  --color-dim: var(--dim);
+  --color-pri: var(--pri);
+  --color-pri2: var(--pri2);
+  --color-priink: var(--priink);
+  --color-urg: var(--urg);
+  --color-att: var(--att);
+  --color-info: var(--info);
+  --color-ok: var(--ok);
+  --color-urgfg: var(--urgfg);
+  --color-attfg: var(--attfg);
+  --color-infofg: var(--infofg);
+  --color-okfg: var(--okfg);
+  --font-display: var(--font-inter), system-ui, sans-serif;
+  --font-sans: var(--font-inter), system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: var(--font-jb-mono), ui-monospace, Menlo, monospace;
+}
+
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 84px;
+}
+
+body {
+  background: var(--page);
+  color: var(--fg);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  -webkit-tap-highlight-color: transparent;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--pri) 30%, transparent);
+}
+
+button {
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 2px solid var(--pri);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--s3) transparent;
+}
+
+@layer components {
+  .lbl {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--mut);
+  }
+
+  .card {
+    background: var(--s1);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    box-shadow: var(--shadow);
+  }
+
+  .btn {
+    height: 36px;
+    padding: 0 14px;
+    border-radius: 8px;
+    font-weight: 500;
+    font-size: 13.5px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    white-space: nowrap;
+    background: var(--s3);
+    color: var(--fg);
+    transition: transform 0.15s, background 0.15s, box-shadow 0.15s, opacity 0.15s, filter 0.15s;
+  }
+  .btn:hover {
+    filter: brightness(0.96);
+  }
+  [data-theme="dark"] .btn:hover {
+    filter: brightness(1.15);
+  }
+  .btn:active {
+    transform: scale(0.98);
+  }
+  .btn:disabled {
+    opacity: 0.5;
+    pointer-events: none;
+  }
+  .btn-pri {
+    background: var(--pri);
+    color: var(--priink);
+  }
+  .btn-ghost {
+    background: var(--s1);
+    border: 1px solid var(--line);
+  }
+  .btn-sm {
+    height: 30px;
+    padding: 0 10px;
+    font-size: 13px;
+    border-radius: 7px;
+  }
+  .btn-lg {
+    height: 44px;
+    padding: 0 20px;
+    font-size: 15px;
+    border-radius: 9px;
+  }
+
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 22px;
+    padding: 0 8px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+    background: var(--s3);
+    color: var(--fg);
+  }
+  .pill-urg {
+    background: color-mix(in srgb, var(--urg) 14%, transparent);
+    color: var(--urgfg);
+  }
+  .pill-att {
+    background: color-mix(in srgb, var(--att) 18%, transparent);
+    color: var(--attfg);
+  }
+  .pill-info {
+    background: color-mix(in srgb, var(--info) 15%, transparent);
+    color: var(--infofg);
+  }
+  .pill-ok {
+    background: color-mix(in srgb, var(--ok) 15%, transparent);
+    color: var(--okfg);
+  }
+  .pill-pri {
+    background: color-mix(in srgb, var(--pri) 13%, transparent);
+    color: var(--pri);
+  }
+
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    flex: none;
+    background: var(--dim);
+  }
+  .dot-urgent {
+    background: var(--urg);
+  }
+  .dot-attention {
+    background: var(--att);
+  }
+  .dot-info {
+    background: var(--info);
+  }
+  .dot-ok {
+    background: var(--ok);
+  }
+
+  .inp {
+    height: 36px;
+    width: 100%;
+    border-radius: 8px;
+    background: var(--s1);
+    border: 1px solid var(--line);
+    padding: 0 11px;
+    font-size: 14px;
+    color: var(--fg);
+    transition: border-color 0.15s, box-shadow 0.15s;
+  }
+  [data-theme="dark"] .inp {
+    background: var(--bg);
+  }
+  .inp::placeholder {
+    color: var(--dim);
+  }
+  .inp:focus {
+    outline: none;
+    border-color: var(--pri);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--pri) 18%, transparent);
+  }
+  textarea.inp {
+    height: auto;
+    padding: 12px 14px;
+  }
+
+  .bar {
+    height: 6px;
+    border-radius: 3px;
+    background: var(--s3);
+    overflow: hidden;
+  }
+  .bar > i {
+    display: block;
+    height: 100%;
+    border-radius: 3px;
+    background: var(--pri);
+    transition: width 0.7s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  .tbl {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13.5px;
+  }
+  .tbl th {
+    font-size: 11px;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: var(--mut);
+    font-weight: 600;
+    text-align: left;
+    padding: 8px 14px;
+    background: var(--s2);
+    border-bottom: 1px solid var(--line);
+    white-space: nowrap;
+  }
+  .tbl td {
+    padding: 9px 14px;
+    border-bottom: 1px solid var(--line);
+    vertical-align: middle;
+  }
+  .tbl tr:last-child td {
+    border-bottom: 0;
+  }
+  .tbl tbody tr:hover td {
+    background: color-mix(in srgb, var(--s2) 60%, transparent);
+  }
+
+  /* soft colour wash behind hero, auth and banner areas */
+  .glow {
+    background:
+      radial-gradient(55% 55% at 15% 0%, var(--glow-a) 0%, transparent 70%),
+      radial-gradient(45% 45% at 100% 8%, var(--glow-b) 0%, transparent 70%);
+  }
+
+  .grid-lines {
+    background-image:
+      linear-gradient(to right, var(--grid) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--grid) 1px, transparent 1px);
+    background-size: 56px 56px;
+    mask-image: radial-gradient(70% 60% at 50% 0%, #000 30%, transparent 100%);
+  }
+
+  .text-grad {
+    color: var(--pri);
+  }
+
+  /* icon chip: a soft tinted square behind an icon */
+  .chip {
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 7px;
+    flex: none;
+    background: color-mix(in srgb, var(--pri) 12%, transparent);
+    color: var(--pri);
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+@keyframes slideL {
+  from {
+    transform: translateX(100%);
+  }
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes pulse-dot {
+  50% {
+    opacity: 0.35;
+  }
+}
+.rise {
+  animation: rise 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.slide-l {
+  animation: slideL 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.fade {
+  animation: fade 0.2s;
+}
+.pulse-dot {
+  animation: pulse-dot 1.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+  html {
+    scroll-behavior: auto;
+  }
+}
