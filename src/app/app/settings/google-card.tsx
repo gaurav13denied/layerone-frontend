@@ -8,6 +8,7 @@ import { api } from "@/lib/api";
 export interface GoogleStatus {
   available: boolean; connected: boolean; needsReconnect: boolean; note: string; calendarName: string;
   connectedAt: string | null; lastSyncAt: string | null; lastError: string; eventCount: number;
+  ordersCalendarName: string; orderEventCount: number;
 }
 
 const when = (iso: string) => new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
@@ -54,7 +55,7 @@ export function GoogleCard({ google, isOwner, canSync, reminderMinutes, onChange
       {google.connected ? (
         <>
           <ul className="text-[12.5px] text-mut flex flex-col gap-1">
-            <li>{reminderMinutes > 0 ? `Reminder ${reminderMinutes} minutes before each finish.` : "Reminders before a finish are switched off in Settings."}</li>
+            <li>{reminderMinutes > 0 ? `Reminder ${reminderMinutes} minutes before each finish.` : "Reminders before a finish are switched off."}</li>
             <li className="tabular-nums">{google.lastSyncAt ? `Last checked ${when(google.lastSyncAt)}` : "Not checked yet"}</li>
           </ul>
           {google.lastError && <p role="alert" className="rounded-lg border border-att/40 bg-att/10 px-3 py-2 text-[12.5px] text-attfg">{google.lastError}. LayerOne tries again every minute.</p>}

@@ -28,7 +28,7 @@ export default function GoogleReturnView() {
     }
     let gone = false;
     sent.current.then(
-      () => { if (!gone) router.replace("/app/calendar"); },
+      () => { if (!gone) router.replace("/app/settings?tab=calendar"); },
       (e: Error) => { if (!gone) setError(e.message); },
     );
     return () => { gone = true; };
@@ -42,7 +42,7 @@ export default function GoogleReturnView() {
           {error ? (
             <>
               <p role="alert" className="text-sm text-urgfg">{error}</p>
-              <Link href="/app/calendar" className="btn btn-pri">Back to Printer calendar</Link>
+              <Link href="/app/settings?tab=calendar" className="btn btn-pri">Back to Calendar settings</Link>
             </>
           ) : (
             <p role="status" className="text-sm text-mut">Connecting your Google Calendar…</p>

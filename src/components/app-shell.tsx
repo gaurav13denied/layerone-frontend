@@ -83,7 +83,7 @@ function Shell({ children }: { children: React.ReactNode }) {
           <div role="group" aria-label="Manage" className="flex flex-col gap-px">
             {heading("Manage")}
             {isAdmin && <NavLink onClick={close} href="/app/team" icon="shield" label="Team & roles" active={path === "/app/team"} />}
-            {isAdmin && <NavLink onClick={close} href="/app/settings" icon="gear" label="Settings" active={path === "/app/settings"} />}
+            {(isAdmin || (tenant.modules.includes("calendar") && tenant.modules.includes("printing"))) && <NavLink onClick={close} href="/app/settings" icon="gear" label="Settings" active={path === "/app/settings"} />}
             {isAdmin && <NavLink onClick={close} href="/app/activity" icon="clock" label="Activity log" active={path === "/app/activity"} />}
             <NavLink onClick={close} href="/app/import" icon="inbox" label="Import" active={path === "/app/import"} />
           </div>

@@ -1,12 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Icon } from "@/components/icons";
 import { Modal } from "@/components/modal";
 import { PageHeader } from "@/components/page-header";
 import { api } from "@/lib/api";
 import { useSession } from "@/lib/session";
+import { CalendarTab } from "./calendar-tab";
 
 interface Business {
   legalName: string; address: string; gstin: string; state: string; billPrefix: string; defaultGstRate: number;
@@ -23,11 +25,12 @@ interface Connection {
   note: string; count: number; lastSeenAt: string | null; href: string | null;
 }
 
-type Tab = "business" | "locations" | "defaults" | "connections";
+type Tab = "business" | "locations" | "defaults" | "calendar" | "connections";
 const TABS: { key: Tab; label: string; icon: string }[] = [
   { key: "business", label: "Business", icon: "building" },
   { key: "locations", label: "Locations", icon: "truck" },
   { key: "defaults", label: "Defaults & alerts", icon: "bell" },
+  { key: "calendar", label: "Calendar", icon: "cal" },
   { key: "connections", label: "Connections", icon: "layers" },
 ];
 
@@ -402,15 +405,25 @@ function Kpi({ icon, value, label, tone }: { icon: string; value: ReactNode; lab
 }
 
 export default function SettingsView() {
+  // useSearchParams needs a Suspense boundary
+  return <Suspense fallback={null}><SettingsScreen /></Suspense>;
+}
+
+function SettingsScreen() {
   const { session } = useSession();
   const isAdmin = session.user.role === "tenant_admin";
+  const modules = session.tenant?.modules ?? [];
+  const hasCalendar = modules.includes("calendar") && modules.includes("printing");
+  const tabs = TABS.filter((t) => t.key !== "calendar" || hasCalendar);
+  /** ?tab=calendar opens that tab. */
+  const wanted = useSearchParams().get("tab");
 
   const [data, setData] = useState<Settings | null>(null);
   const [states, setStates] = useState<string[]>([]);
   const [conns, setConns] = useState<Connection[] | null>(null);
   const [error, setError] = useState("");
   const [connError, setConnError] = useState("");
-  const [tab, setTab] = useState<Tab>("business");
+  const [tab, setTab] = useState<Tab>(() => tabs.find((t) => t.key === wanted)?.key ?? "business");
 
   const load = useCallback(
     () => api<Settings>("/settings").then((d) => { setData(d); setError(""); }).catch((e) => setError(e.message)),
@@ -422,6 +435,16 @@ export default function SettingsView() {
     api<string[]>("/settings/states").then(setStates).catch((e) => setError(e.message));
     api<Connection[]>("/settings/connections").then(setConns).catch((e) => setConnError(e.message));
   }, [isAdmin, load]);
+
+  // the manager runs the calendar day to day, so those settings are open to them
+  if (!isAdmin && session.user.role === "manager" && hasCalendar) {
+    return (
+      <>
+        <PageHeader title="Settings" sub="Calendar" />
+        <main className="p-4 sm:p-6 flex flex-col gap-4 w-full"><CalendarTab /></main>
+      </>
+    );
+  }
 
   if (!isAdmin) {
     return (
@@ -467,7 +490,7 @@ export default function SettingsView() {
             </div>
 
             <div role="tablist" aria-label="Settings sections" className="flex gap-1 p-1 rounded-xl bg-s1 border border-line overflow-x-auto self-start max-w-full">
-              {TABS.map((t) => (
+              {tabs.map((t) => (
                 <button key={t.key} role="tab" aria-selected={tab === t.key} onClick={() => setTab(t.key)}
                   className={`h-8 px-3 rounded-lg text-[13px] font-semibold whitespace-nowrap inline-flex items-center gap-1.5 ${tab === t.key ? "bg-pri text-priink" : "text-mut hover:text-fg"}`}>
                   <Icon name={t.icon} size={15} />{t.label}
@@ -479,6 +502,8 @@ export default function SettingsView() {
             <div role="tabpanel" hidden={tab !== "business"}><BusinessTab business={data.business} states={states} onSaved={onSaved} /></div>
             <div role="tabpanel" hidden={tab !== "locations"}><LocationsTab data={data} reload={load} /></div>
             <div role="tabpanel" hidden={tab !== "defaults"}><DefaultsTab business={data.business} onSaved={onSaved} /></div>
+            {/* loaded only when opened: it makes its own requests */}
+            {tab === "calendar" && <div role="tabpanel"><CalendarTab /></div>}
             <div role="tabpanel" hidden={tab !== "connections"}><ConnectionsTab list={conns} error={connError} /></div>
           </>
         )}

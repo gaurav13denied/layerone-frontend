@@ -1,13 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Icon } from "@/components/icons";
-import { Modal } from "@/components/modal";
 import { PageHeader } from "@/components/page-header";
 import { api } from "@/lib/api";
 import { useSession } from "@/lib/session";
-import { GoogleCard, type GoogleStatus } from "./google-card";
+import { OrdersCalendar } from "./orders";
 
 /* ---------- API shapes (backend/src/calendar) ---------- */
 
@@ -24,18 +23,14 @@ interface Row {
 }
 interface Settings { reminderMinutes: number; eventMinutes: number; eveningReminderAt: string; locations: string[] }
 interface Loc { id: string; name: string; opensAt: string; closesAt: string; isDefault?: boolean; active?: boolean }
-interface Feed { enabled: boolean; path: string | null; createdAt: string | null }
 interface Data {
   now: string; today: string; tomorrow: string; nowMin: number; timeZone: string;
   events: Ev[]; timeline: Row[];
   counts: { printers: number; printing: number; paused: number; harvest: number; idle: number; failed: number; offline: number };
   kpis: { finishingToday: number; readyToHarvest: number; idleNow: number; failedNow: number; nextFinish: { printer: string; at: string; inMinutes: number } | null };
   settings: Settings; locations: Loc[]; multiLocation: boolean; nextJobsKnown: boolean;
-  google: GoogleStatus; feed: Feed;
 }
 
-/** The address calendar apps read: the same API this page talks to. */
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api";
 const REFRESH_MS = 30_000;
 
 /** One colour per kind of event, from the theme tokens. */
@@ -54,7 +49,6 @@ const clock = (min: number) => `${pad(Math.floor(min / 60) % 24)}:${pad(min % 60
 const span = (min: number) => (min >= 60 ? `${Math.floor(min / 60)}h ${pad(min % 60)}m` : `${min}m`);
 /** "2026-11-27" -> "Fri, 27 Nov". The day is already in farm time, so it is formatted without any zone shift. */
 const dayLabel = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
-const shortDate = (iso: string) => new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 
 function Kpi({ icon, label, value, hint, tone = "pri" }: { icon: string; label: string; value: ReactNode; hint?: ReactNode; tone?: "pri" | "ok" | "att" | "urg" }) {
   const chip = { pri: "bg-pri/10 text-pri", ok: "bg-ok/12 text-okfg", att: "bg-att/15 text-attfg", urg: "bg-urg/12 text-urgfg" }[tone];
@@ -214,149 +208,6 @@ function Timeline({ data }: { data: Data }) {
   );
 }
 
-/* ---------- subscribe ---------- */
-
-function Subscribe({ data, isOwner, onChange, onError }: { data: Data; isOwner: boolean; onChange: () => void; onError: (m: string) => void }) {
-  const [busy, setBusy] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const url = data.feed.path ? `${API_URL}${data.feed.path}` : "";
-  const localOnly = /\/\/(localhost|127\.0\.0\.1|\[::1\])[:/]/.test(url);
-
-  const change = async (method: "POST" | "DELETE") => {
-    setBusy(true);
-    try {
-      await api<Feed>("/calendar/feed-token", { method });
-      onChange();
-    } catch (e) {
-      onError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      onError("Could not copy. Select the link and copy it by hand.");
-    }
-  };
-
-  return (
-    <section className="card p-5 flex flex-col gap-3 min-w-0">
-      <div className="flex items-center gap-2.5">
-        <span className="chip"><Icon name="cal" size={16} /></span>
-        <h2 className="text-[14px] font-semibold tracking-tight">Calendar link (view only)</h2>
-      </div>
-      {data.feed.enabled ? (
-        <>
-          <div className="flex gap-2">
-            <input className="inp font-mono !text-[12.5px]" readOnly value={url} aria-label="Calendar link" onFocus={(e) => e.currentTarget.select()} />
-            <button className="btn btn-pri flex-none" onClick={copy}><Icon name={copied ? "check" : "layers"} size={15} />{copied ? "Copied" : "Copy"}</button>
-          </div>
-          <ol className="text-[12.5px] text-mut flex flex-col gap-1 list-decimal pl-4">
-            <li>Google Calendar on a computer: Other calendars → + → <b className="font-semibold text-fg">From URL</b>, paste the link.</li>
-            <li>iPhone: Settings → Calendar → Accounts → Add Account → Other → <b className="font-semibold text-fg">Add Subscribed Calendar</b>.</li>
-          </ol>
-          <p className="text-[12.5px] text-mut">Calendar apps re-read the link on their own schedule (Google can take several hours), so this page is always the most current. Google may not ring reminders for a calendar added by link: connect Google Calendar above for that. Anyone with the link can see the agenda.</p>
-          {localOnly && <p className="rounded-lg border border-att/40 bg-att/10 px-3 py-2 text-[12.5px] text-attfg">This link points at this computer. Google and phones can only read it once LayerOne is hosted on a public address.</p>}
-          <div className="flex flex-wrap items-center gap-2 pt-1">
-            {data.feed.createdAt && <span className="text-[12px] text-mut mr-auto">Link created {shortDate(data.feed.createdAt)}</span>}
-            {isOwner && (
-              <>
-                <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => { if (confirm("Make a new link? The old link stops working at once, and everyone has to subscribe again.")) change("POST"); }}>New link</button>
-                <button className="btn btn-ghost btn-sm !text-urgfg" disabled={busy} onClick={() => { if (confirm("Switch the calendar link off? Subscribed calendars stop updating.")) change("DELETE"); }}>Switch off</button>
-              </>
-            )}
-          </div>
-        </>
-      ) : (
-        <>
-          <p className="text-[13px] text-mut">Create one private link for the farm. The team adds it once in Google Calendar or on a phone and sees every plate finish there. For reminders that ring, use Google Calendar above.</p>
-          {isOwner
-            ? <button className="btn btn-pri self-start" disabled={busy} onClick={() => change("POST")}><Icon name="plus" size={15} />Create calendar link</button>
-            : <p className="text-[12.5px] text-mut">Only the owner can create the link. Ask them to create it here.</p>}
-        </>
-      )}
-    </section>
-  );
-}
-
-/* ---------- settings ---------- */
-
-function SettingsModal({ data, onClose, onSaved }: { data: Data; onClose: () => void; onSaved: () => void }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [locs, setLocs] = useState<string[]>(data.settings.locations);
-  const choices = data.locations.filter((l) => l.active !== false || locs.includes(l.id));
-
-  async function save(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const f = new FormData(e.currentTarget);
-    setBusy(true);
-    setError("");
-    try {
-      await api<Settings>("/calendar/settings", {
-        method: "PATCH",
-        body: {
-          reminderMinutes: Number(f.get("reminderMinutes")),
-          eventMinutes: Number(f.get("eventMinutes")),
-          eveningReminderAt: String(f.get("eveningReminderAt")),
-          locations: locs,
-        },
-      });
-      onSaved();
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
-  const toggle = (id: string) => setLocs((v) => (v.includes(id) ? v.filter((x) => x !== id) : [...v, id]));
-
-  return (
-    <Modal title="Calendar settings" onClose={onClose}>
-      <form onSubmit={save} className="flex flex-col gap-4">
-        <div className="grid grid-cols-2 gap-3">
-          <label className="flex flex-col gap-1.5">
-            <span className="lbl">Remind before finish (min)</span>
-            <input className="inp" name="reminderMinutes" type="number" min={0} max={120} step={1} required defaultValue={data.settings.reminderMinutes} />
-            <span className="text-[12px] text-mut">0 for no reminder</span>
-          </label>
-          <label className="flex flex-col gap-1.5">
-            <span className="lbl">Event length (min)</span>
-            <input className="inp" name="eventMinutes" type="number" min={5} max={120} step={1} required defaultValue={data.settings.eventMinutes} />
-          </label>
-        </div>
-        <label className="flex flex-col gap-1.5">
-          <span className="lbl">Evening reminder time</span>
-          <input className="inp" name="eveningReminderAt" type="time" required defaultValue={data.settings.eveningReminderAt} />
-          <span className="text-[12px] text-mut">&quot;Start long runs before you leave&quot;, India time</span>
-        </label>
-        {data.multiLocation && (
-          <fieldset className="flex flex-col gap-2">
-            <legend className="lbl mb-2">Locations to include</legend>
-            {choices.map((l) => (
-              <label key={l.id} className="flex items-center gap-2.5 text-[13.5px]">
-                <input type="checkbox" checked={locs.includes(l.id)} onChange={() => toggle(l.id)} />
-                <span>{l.name}</span>
-                <span className="text-mut text-[12.5px] tabular-nums">{l.opensAt}–{l.closesAt}</span>
-              </label>
-            ))}
-            <span className="text-[12px] text-mut">{locs.length ? "Only the ticked locations are shown." : "None ticked: every location is shown."}</span>
-          </fieldset>
-        )}
-        {error && <div role="alert" className="rounded-lg border border-urg/40 bg-urg/10 px-3 py-2 text-sm text-urgfg">{error}</div>}
-        <div className="flex justify-end gap-2 pt-1">
-          <button type="button" className="btn btn-ghost" onClick={onClose}>Cancel</button>
-          <button className="btn btn-pri" disabled={busy}>{busy ? "Saving…" : "Save"}</button>
-        </div>
-      </form>
-    </Modal>
-  );
-}
-
 /* ---------- page ---------- */
 
 export default function CalendarView() {
@@ -369,7 +220,6 @@ export default function CalendarView() {
 
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState("");
-  const [settingsOpen, setSettingsOpen] = useState(false);
 
   const load = useCallback(() => {
     api<Data>("/calendar").then((d) => { setData(d); setError(""); }).catch((e) => setError(e.message));
@@ -382,10 +232,10 @@ export default function CalendarView() {
   }, [enabled, canView, load]);
 
   if (!enabled) {
-    return (<><PageHeader title="Printer calendar" /><p className="p-8 text-mut">The printer calendar needs both Printing and Printer calendar switched on for your farm. Contact LayerOne support to add them.</p></>);
+    return (<><PageHeader title="Calendar" /><p className="p-8 text-mut">The printer calendar needs both Printing and Printer calendar switched on for your farm. Contact LayerOne support to add them.</p></>);
   }
   if (!canView) {
-    return (<><PageHeader title="Printer calendar" /><p className="p-8 text-mut">Your role does not include the printer calendar. Ask the farm owner if you need it.</p></>);
+    return (<><PageHeader title="Calendar" /><p className="p-8 text-mut">Your role does not include the printer calendar. Ask the farm owner if you need it.</p></>);
   }
 
   const k = data?.kpis;
@@ -393,8 +243,8 @@ export default function CalendarView() {
 
   return (
     <>
-      <PageHeader title="Printer calendar" sub={data ? `${data.counts.printers} printer${data.counts.printers === 1 ? "" : "s"} · updates every 30 seconds` : undefined}>
-        {canEdit && data && <button className="btn btn-ghost btn-sm" onClick={() => setSettingsOpen(true)}><Icon name="gear" size={15} />Settings</button>}
+      <PageHeader title="Calendar" sub={data ? `${data.counts.printers} printer${data.counts.printers === 1 ? "" : "s"} · updates every 30 seconds` : undefined}>
+        {canEdit && <Link href="/app/settings?tab=calendar" className="btn btn-ghost btn-sm"><Icon name="gear" size={15} />Calendar settings</Link>}
       </PageHeader>
 
       <main className="p-4 sm:p-6 flex flex-col gap-4 w-full">
@@ -422,7 +272,7 @@ export default function CalendarView() {
                   <>
                     <h3 className="font-semibold text-lg mt-4">No printers in the chosen locations</h3>
                     <p className="text-mut mt-1 max-w-md mx-auto">The calendar is set to show only some locations, and none of their printers are active.</p>
-                    {canEdit && <button className="btn btn-pri mt-5" onClick={() => setSettingsOpen(true)}>Change locations</button>}
+                    {canEdit && <Link href="/app/settings?tab=calendar" className="btn btn-pri mt-5">Change locations</Link>}
                   </>
                 ) : (
                   <>
@@ -433,28 +283,22 @@ export default function CalendarView() {
                 )}
               </div>
             ) : (
-              <div className="grid xl:grid-cols-[minmax(0,1fr)_380px] gap-4 items-start">
-                <div className="flex flex-col gap-4 min-w-0">
-                  <Agenda data={data} />
-                  <Timeline data={data} />
-                </div>
-                <div className="flex flex-col gap-4 min-w-0">
-                  <GoogleCard google={data.google} isOwner={role === "tenant_admin"} canSync={canEdit} reminderMinutes={data.settings.reminderMinutes} onChange={load} onError={setError} />
-                  <Subscribe data={data} isOwner={role === "tenant_admin"} onChange={load} onError={setError} />
-                  {!data.nextJobsKnown && (
-                    <section className="card p-5 text-[12.5px] text-mut">
-                      <h2 className="text-[14px] font-semibold tracking-tight text-fg mb-1">What to print next</h2>
-                      Events say &quot;next —&quot; for now. The next job per printer comes from the weekly plan, which is not built yet.
-                    </section>
-                  )}
-                </div>
-              </div>
+              <>
+                <Agenda data={data} />
+                <Timeline data={data} />
+                {!data.nextJobsKnown && (
+                  <section className="card p-5 text-[12.5px] text-mut">
+                    <h2 className="text-[14px] font-semibold tracking-tight text-fg mb-1">What to print next</h2>
+                    Events say &quot;next —&quot; for now. The next job per printer comes from the weekly plan, which is not built yet.
+                  </section>
+                )}
+              </>
             )}
+
+            <OrdersCalendar canEdit={canEdit} />
           </>
         )}
       </main>
-
-      {settingsOpen && data && <SettingsModal data={data} onClose={() => setSettingsOpen(false)} onSaved={() => { setSettingsOpen(false); load(); }} />}
     </>
   );
 }

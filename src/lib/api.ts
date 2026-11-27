@@ -102,7 +102,7 @@ export const MODULE_NAV: { key: string; label: string; icon: string; path: strin
   { key: "online_orders", label: "Online orders", icon: "bag", path: "online-orders" },
   { key: "plan", label: "Weekly plan", icon: "plan", path: "plan" },
   { key: "printing", label: "Printing", icon: "printer", path: "printing" },
-  { key: "calendar", label: "Printer calendar", icon: "cal", path: "calendar" },
+  { key: "calendar", label: "Calendar", icon: "cal", path: "calendar" },
   { key: "filament", label: "Filament", icon: "spool", path: "filament" },
   { key: "delivery", label: "Stock & delivery", icon: "truck", path: "delivery" },
   { key: "billing", label: "Billing", icon: "bill", path: "billing" },
