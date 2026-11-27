@@ -36,6 +36,10 @@ const ACCOUNT_STATUS: Record<Account["status"], { label: string; pill: string }>
 };
 
 /** The address the connector posts to: the same API this page talks to. */
+/** The Windows connector is too large for the website build, so it is served from a GitHub Release. */
+const CONNECTOR_URL =
+  process.env.NEXT_PUBLIC_CONNECTOR_URL ??
+  "https://github.com/gaurav13denied/layerone-frontend/releases/download/connector-v1/layerone-connector.exe";
 const SERVER_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api";
 /** A Bambu email account is read by LayerOne itself once signed in; it never waits for the connector. */
 const accountStatus = (a: Account) =>
@@ -338,7 +342,7 @@ export default function PrintingView() {
                 <span className="shrink-0 w-6 h-6 rounded-full bg-pri text-priink text-[12px] font-semibold flex items-center justify-center">1</span>
                 <div className="min-w-0 flex-1 flex flex-col gap-2">
                   <div className="text-sm font-semibold">Download the program</div>
-                  <a className="btn btn-pri justify-center" href="/downloads/layerone-connector.exe" download><Icon name="arrow" size={15} style={{ transform: "rotate(90deg)" }} />Download connector for Windows</a>
+                  <a className="btn btn-pri justify-center" href={CONNECTOR_URL} download><Icon name="arrow" size={15} style={{ transform: "rotate(90deg)" }} />Download connector for Windows</a>
                   <div className="text-[12.5px] text-mut">Open the file. If Windows shows a blue “Windows protected your PC” box, click <b>More info</b> → <b>Run anyway</b> (the file is new and unsigned).</div>
                 </div>
               </li>
@@ -371,7 +375,7 @@ export default function PrintingView() {
             {formError && <p role="alert" className="text-sm text-urgfg">{formError}</p>}
             <details className="text-[13px] text-mut">
               <summary className="cursor-pointer font-medium select-none">Other ways to run it</summary>
-              <p className="mt-2">Already have a key? <a className="underline" href="/downloads/layerone-connector.exe" download>Download the Windows program</a> again. On a Raspberry Pi, Linux or Mac, or to run it with Node.js (<span className="font-mono">npm start</span>), follow <span className="font-mono">README.md</span> in the <span className="font-mono">connector</span> folder. The server address to type there is <code className="font-mono break-all select-all">{SERVER_URL}</code></p>
+              <p className="mt-2">Already have a key? <a className="underline" href={CONNECTOR_URL} download>Download the Windows program</a> again. On a Raspberry Pi, Linux or Mac, or to run it with Node.js (<span className="font-mono">npm start</span>), follow <span className="font-mono">README.md</span> in the <span className="font-mono">connector</span> folder. The server address to type there is <code className="font-mono break-all select-all">{SERVER_URL}</code></p>
             </details>
           </div>
         </Modal>
