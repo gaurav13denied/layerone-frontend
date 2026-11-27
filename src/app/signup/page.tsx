@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
-import { AuthShell } from "@/components/auth-shell";
-import { api, token, type Session } from "@/lib/api";
+import { AuthShell, SlowNotice } from "@/components/auth-shell";
+import { api, type Session } from "@/lib/api";
 
 export default function SignupPage() {
   const router = useRouter();
@@ -17,7 +17,8 @@ export default function SignupPage() {
     setBusy(true);
     setError("");
     try {
-      const res = await api<Session & { accessToken: string }>("/auth/register", {
+      // the server answers with the session cookie; no token is kept here
+      await api<Session>("/auth/register", {
         method: "POST",
         body: {
           farmName: f.get("farmName"),
@@ -26,7 +27,6 @@ export default function SignupPage() {
           password: f.get("password"),
         },
       });
-      token.set(res.accessToken);
       router.replace("/app");
     } catch (err) {
       setError((err as Error).message);
@@ -59,6 +59,7 @@ export default function SignupPage() {
         </label>
         {error && <p role="alert" className="text-sm text-urgfg">{error}</p>}
         <button className="btn btn-pri btn-lg mt-2" disabled={busy}>{busy ? "Creating your farm…" : "Create my farm"}</button>
+        <SlowNotice waiting={busy} />
       </form>
     </AuthShell>
   );

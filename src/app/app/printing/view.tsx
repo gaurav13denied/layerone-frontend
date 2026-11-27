@@ -7,6 +7,7 @@ import { PageHeader } from "@/components/page-header";
 import { api } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { BambuLink } from "./bambu-link";
+import { DeletePrinterDialog, EditAccountDialog, EditPrinterDialog, RemovedPrinters, type RemovedPrinter } from "./manage";
 
 interface Connection { key: string; brand: string; label: string; via: "connector" | "manual" | "login"; identifier: string; help: string }
 interface Account {
@@ -18,7 +19,8 @@ interface Printer {
   location: string; active: boolean; manual: boolean; state: string; percent: number; minutesLeft: number; jobName: string; updatedAt: string | null;
 }
 interface Connector { id: string; name: string; keyPrefix: string; lastSeenAt: string | null }
-interface Data { refreshMinutes?: number; connections: Connection[]; accounts: Account[]; printers: Printer[]; connectors: Connector[] }
+interface Data { refreshMinutes?: number; connections: Connection[]; accounts: Account[]; printers: Printer[]; removed?: RemovedPrinter[]; connectors: Connector[] }
+type Managing = null | { kind: "edit" | "delete"; printer: Printer } | { kind: "account"; account: Account };
 
 const STATE: Record<string, { label: string; pill: string; bar?: string }> = {
   printing: { label: "Printing", pill: "pill-pri" },
@@ -83,6 +85,7 @@ export default function PrintingView() {
   const [busy, setBusy] = useState(false);
   const [newKey, setNewKey] = useState("");
   const [relink, setRelink] = useState("");
+  const [managing, setManaging] = useState<Managing>(null);
 
   const load = useCallback(() => {
     api<Data>("/printers").then(setData).catch((e) => setError(e.message));
@@ -115,6 +118,8 @@ export default function PrintingView() {
       setBusy(false);
     }
   }
+  const managed = () => { setManaging(null); load(); };
+  const accountOf = (id: string | null) => data?.accounts.find((a) => a.id === id);
   const open = (m: typeof modal) => { setFormError(""); setNewKey(""); setModal(m); };
   const str = (f: FormData, k: string) => String(f.get(k) ?? "").trim() || undefined;
 
@@ -124,7 +129,8 @@ export default function PrintingView() {
 
   const brands = data ? [...new Set(data.printers.map((p) => p.brand || "Other"))] : [];
   const shown = data?.printers.filter((p) => filter === "all" || (p.brand || "Other") === filter) ?? [];
-  const counts = (s: string) => data?.printers.filter((p) => p.state === s).length ?? 0;
+  // Out-of-service printers are not work waiting to happen.
+  const counts = (s: string) => data?.printers.filter((p) => p.active && p.state === s).length ?? 0;
   const selected = data?.connections.find((c) => c.key === conn);
   const needsConnector = data?.accounts.some((a) => a.status !== "manual" && !a.linked && a.connection !== "bambu_cloud") && !data?.connectors.length;
 
@@ -194,13 +200,16 @@ export default function PrintingView() {
                         {canEdit && a.connection === "bambu_cloud" && (!a.linked || a.status === "error") && (
                           <button className="ml-auto text-xs font-semibold text-pri hover:underline" onClick={() => { setConn("bambu_cloud"); setRelink(a.identifier); open("account"); }}>Sign in</button>
                         )}
-                        {canEdit && (
-                          <button className={`${a.connection === "bambu_cloud" ? "" : "ml-auto "}text-xs font-semibold text-mut hover:text-urgfg`}
-                            onClick={() => { if (confirm(`Remove "${a.label}" and its ${a.printers} printer(s)? This can't be undone.`)) run(api(`/printer-accounts/${a.id}`, { method: "DELETE" })); }}>
-                            Remove
-                          </button>
-                        )}
                       </div>
+                      {canEdit && (
+                        <div className="flex justify-end gap-3 border-t border-line pt-2.5">
+                          <button className="text-xs font-semibold text-mut hover:text-pri" onClick={() => setManaging({ kind: "account", account: a })}>Edit</button>
+                          <button className="text-xs font-semibold text-mut hover:text-urgfg"
+                            onClick={() => { if (confirm(`Remove the account "${a.label}" and its ${a.printers} printer(s)?\n\nThey are taken off Printing, new weekly plans, the printer calendar and Home. Past print jobs keep the printer names.\n\nThis cannot be undone: none of this account's printers can be restored, including ones deleted earlier. Adding the account again lists them as new printers.`)) run(api(`/printer-accounts/${a.id}`, { method: "DELETE" })); }}>
+                            Remove account
+                          </button>
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -226,12 +235,14 @@ export default function PrintingView() {
                     const s = STATE[p.state] ?? STATE.idle;
                     return (
                       <div key={p.id} className="card p-3.5 flex flex-col gap-3 min-w-0">
-                        <div className="flex items-start gap-3">
+                        <div className={`flex items-start gap-3 ${p.active ? "" : "opacity-70"}`}>
                           <div className="min-w-0 flex-1">
                             <div className="font-mono font-medium">{p.name}</div>
                             <div className="text-[13px] text-mut truncate">{[p.brand, p.model, p.hasAMS && "AMS", p.location].filter(Boolean).join(" · ")}</div>
                           </div>
-                          <span className={`pill ${s.pill}`}>{p.state === "printing" && <span className="dot dot-info pulse-dot" />}{s.label}</span>
+                          {p.active
+                            ? <span className={`pill ${s.pill}`}>{p.state === "printing" && <span className="dot dot-info pulse-dot" />}{s.label}</span>
+                            : <span className="pill pill-att">Out of service</span>}
                         </div>
                         <div className="text-sm min-h-5 truncate" title={p.jobName || undefined}>{p.jobName || <span className="text-dim">Nothing running</span>}</div>
                         <div className="flex items-center gap-3">
@@ -241,12 +252,18 @@ export default function PrintingView() {
                           </span>
                         </div>
                         <Freshness at={p.updatedAt} live={!p.manual} />
-                        {p.manual && canOperate && (
+                        {p.manual && canOperate && p.active && (
                           <div className="flex gap-2 pt-1">
                             {p.state !== "printing" && <button className="btn btn-sm flex-1" onClick={() => run(api(`/printers/${p.id}/state`, { method: "POST", body: { state: "printing" } }))}>Started</button>}
                             {p.state === "printing" && <button className="btn btn-sm btn-pri flex-1" onClick={() => run(api(`/printers/${p.id}/state`, { method: "POST", body: { state: "harvest" } }))}>Finished</button>}
                             {p.state === "printing" && <button className="btn btn-sm flex-1" onClick={() => run(api(`/printers/${p.id}/state`, { method: "POST", body: { state: "failed" } }))}>Failed</button>}
                             {(p.state === "harvest" || p.state === "failed") && <button className="btn btn-sm flex-1" onClick={() => run(api(`/printers/${p.id}/state`, { method: "POST", body: { state: "idle" } }))}>Clear plate</button>}
+                          </div>
+                        )}
+                        {canEdit && (
+                          <div className="flex justify-end gap-3 border-t border-line pt-2.5 mt-auto">
+                            <button className="text-xs font-semibold text-mut hover:text-pri" aria-label={`Edit ${p.name}`} onClick={() => setManaging({ kind: "edit", printer: p })}>Edit</button>
+                            <button className="text-xs font-semibold text-mut hover:text-urgfg" aria-label={`Delete ${p.name}`} onClick={() => setManaging({ kind: "delete", printer: p })}>Delete</button>
                           </div>
                         )}
                       </div>
@@ -255,9 +272,25 @@ export default function PrintingView() {
                 </div>
               </section>
             )}
+
+            {canEdit && (
+              <RemovedPrinters printers={data.removed ?? []} accountName={(id) => accountOf(id)?.label ?? ""}
+                onRestore={(id) => run(api(`/printers/${id}/restore`, { method: "POST" }))} />
+            )}
           </>
         )}
       </main>
+
+      {managing?.kind === "edit" && (
+        <EditPrinterDialog printer={managing.printer} modelFromBambu={!!accountOf(managing.printer.accountId)?.linked} onClose={() => setManaging(null)} onSaved={managed} />
+      )}
+      {managing?.kind === "delete" && (
+        <DeletePrinterDialog printer={managing.printer} synced={!managing.printer.manual} onClose={() => setManaging(null)} onDeleted={managed} />
+      )}
+      {managing?.kind === "account" && data && (
+        <EditAccountDialog account={managing.account} identifierLabel={data.connections.find((c) => c.key === managing.account.connection)?.identifier ?? ""}
+          onClose={() => setManaging(null)} onSaved={managed} />
+      )}
 
       {modal === "account" && data && (
         <Modal title="Add printers" onClose={() => setModal(null)}>

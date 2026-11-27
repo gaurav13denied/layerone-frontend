@@ -9,7 +9,8 @@ export interface Overview {
   dueDateDefaultDays: number;
   rejectReasons: string[];
   kpis: { pending: number; linesNeedingDecision: number; approvedThisWeek: number; rejected: number };
-  connection: { mode: "paste"; connected: boolean; receivingNumber: string | null; webhookConfigured: boolean };
+  unmatched: number;
+  connection: { mode: "api" | "paste"; connected: boolean; receivingNumber: string | null; webhookConfigured: boolean };
 }
 
 export interface OrderRef { id: string; ref: string }
@@ -39,6 +40,7 @@ export interface Row {
   targetOrder: OrderRef | null;
   approvedAt: string | null;
   approvedBy: string;
+  autoApproved: boolean;
   rejectReason: string;
   rejectNote: string;
   rejectedAt: string | null;
@@ -72,7 +74,13 @@ export interface DraftLine {
 export interface Confirmation {
   messageId: string;
   text: string;
-  status: "prepared" | "marked_sent";
+  status: "prepared" | "marked_sent" | "queued" | "sent" | "delivered" | "read" | "failed";
+  /** "Send via API": whether it can be used now, and how. */
+  api: { available: boolean; mode: "text" | "template" | null; reason: string };
+  apiKind: string;
+  error: string;
+  deliveredAt: string | null;
+  readAt: string | null;
   sentAt: string | null;
   sentBy: string;
   contactName: string;
@@ -138,6 +146,72 @@ export type IntakeResult =
   | { outcome: "draft"; message: string; draftId: string }
   | { outcome: "already"; message: string; draftId: string; status: string; orderId: string | null }
   | Exclude<Preview, { outcome: "preview" }>;
+
+/* ---------- connection, templates, linked numbers, unmatched ---------- */
+
+export interface Connection {
+  status: "connected" | "error" | "disconnected";
+  phoneNumberId: string;
+  wabaId: string;
+  displayPhone: string;
+  verifiedName: string;
+  lastError: string;
+  warning: string;
+  lastInboundAt: string | null;
+  method: string;
+  coexistence: boolean;
+  needsRegistration: boolean;
+  canSend: boolean;
+  connectedAt: string | null;
+  checkedAt: string | null;
+  helpReplies: boolean;
+}
+export interface ConnectionState {
+  connection: Connection | null;
+  embeddedSignup: { available: boolean; appId: string; configId: string; graphVersion: string };
+  server: { webhookReady: boolean; tokenStorageReady: boolean };
+  webhookPath: string;
+}
+export interface Template { kind: string; name: string; title: string; body: string; language: string; status: string; category: string; reason: string }
+export interface TemplateState { checkedAt: string | null; templates: Template[]; created?: number; failed?: { name: string; message: string }[] }
+export interface MyLink {
+  platform: { available: boolean; displayPhone: string };
+  link: { phone: string; verifiedAt: string } | null;
+  codeExpiresAt: string | null;
+  farmCode: string;
+  needsFarmCode: boolean;
+}
+export interface LinkCode { code: string; message: string; expiresAt: string; minutes: number; displayPhone: string; waLink: string | null }
+export interface TeamNumber { id: string; name: string; role: string; phone: string; verifiedAt: string; canCreate: boolean }
+export interface FarmSettings { autoApprove: boolean; autoReply: boolean; farmCode: string }
+export interface Unmatched {
+  id: string;
+  state: "open" | "resolved" | "dismissed";
+  reason: string;
+  detail: string;
+  text: string;
+  quotedText: string;
+  receivedAt: string;
+  viaShared: boolean;
+  senderName: string;
+  senderPhone: string;
+  clientId: string | null;
+  client: string;
+  draftId: string | null;
+  canDraft: boolean;
+  handledBy: string;
+  handledAt: string | null;
+}
+export const UNMATCHED_LABEL: Record<string, { label: string; pill: string }> = {
+  unknown_client: { label: "Client not known", pill: "pill-att" },
+  no_client: { label: "No client named", pill: "pill-att" },
+  nothing_to_read: { label: "No list under the tag", pill: "pill-att" },
+  no_open_order: { label: "No open order", pill: "pill-att" },
+  duplicate: { label: "Already a draft", pill: "pill-info" },
+  status: { label: "Status request", pill: "pill-pri" },
+  error: { label: "Could not be read", pill: "pill-urg" },
+  processing: { label: "Not finished", pill: "pill-urg" },
+};
 
 export const REJECT_LABEL: Record<string, string> = {
   duplicate: "Duplicate",

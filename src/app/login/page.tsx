@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
-import { AuthShell } from "@/components/auth-shell";
-import { api, token, type Session } from "@/lib/api";
+import { AuthShell, SlowNotice } from "@/components/auth-shell";
+import { api, type Session } from "@/lib/api";
 import { homeFor } from "@/lib/session";
 
 export default function LoginPage() {
@@ -18,11 +18,11 @@ export default function LoginPage() {
     setBusy(true);
     setError("");
     try {
-      const res = await api<Session & { accessToken: string }>("/auth/login", {
+      // the server answers with the session cookie; no token is kept here
+      const res = await api<Session>("/auth/login", {
         method: "POST",
         body: { email: f.get("email"), password: f.get("password") },
       });
-      token.set(res.accessToken);
       router.replace(homeFor(res));
     } catch (err) {
       setError((err as Error).message);
@@ -45,8 +45,10 @@ export default function LoginPage() {
           <span className="lbl">Password</span>
           <input name="password" type="password" required autoComplete="current-password" className="inp" placeholder="••••••••" />
         </label>
+        <Link href="/forgot-password" className="text-sm text-pri hover:underline self-end -mt-2">Forgot password?</Link>
         {error && <p role="alert" className="text-sm text-urgfg">{error}</p>}
         <button className="btn btn-pri btn-lg mt-2" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
+        <SlowNotice waiting={busy} />
       </form>
     </AuthShell>
   );

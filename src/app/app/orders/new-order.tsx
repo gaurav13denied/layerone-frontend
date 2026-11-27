@@ -3,6 +3,7 @@
 import { useRef, useState, type FormEvent } from "react";
 import { Icon } from "@/components/icons";
 import { api } from "@/lib/api";
+import { PO_ACCEPT, poFileProblem, uploadPoFile } from "./po-file";
 import { Banner, Dialog, Field, ItemPicker, addDays, fmtDay, type ClientLite, type ItemLite, type LocationInfo } from "./shared";
 
 export interface OrdersMeta {
@@ -20,7 +21,9 @@ const blank = (key: number): Line => ({ key, itemId: "", variant: "", qty: "", p
 
 /** New order: client, dates, type, reference and the items. No prices: they live in Billing. */
 export function NewOrderDialog({ meta, clients, items, onClose, onSaved }: {
-  meta: OrdersMeta; clients: ClientLite[]; items: ItemLite[]; onClose: () => void; onSaved: (id: string) => void;
+  meta: OrdersMeta; clients: ClientLite[]; items: ItemLite[]; onClose: () => void;
+  /** `notice` is set when the order was saved but its PO file was not. */
+  onSaved: (id: string, notice?: string) => void;
 }) {
   const nextKey = useRef(1);
   const [clientId, setClientId] = useState("");
@@ -32,6 +35,7 @@ export function NewOrderDialog({ meta, clients, items, onClose, onSaved }: {
   const [ref, setRef] = useState("");
   const [po, setPo] = useState("");
   const [note, setNote] = useState("");
+  const [poFile, setPoFile] = useState<File | null>(null);
   const [lines, setLines] = useState<Line[]>([blank(0)]);
   const [warnings, setWarnings] = useState<Warning[] | null>(null);
   const [repeated, setRepeated] = useState("");
@@ -83,6 +87,7 @@ export function NewOrderDialog({ meta, clients, items, onClose, onSaved }: {
   }
 
   function problem(): string {
+    if (poFile && poFileProblem(poFile)) return poFileProblem(poFile);
     if (!clientId) return "Pick the client.";
     if (!orderDate || !dueDate) return "Set the order date and the due date.";
     if (dueDate < orderDate) return "The due date cannot be before the order date.";
@@ -108,7 +113,17 @@ export function NewOrderDialog({ meta, clients, items, onClose, onSaved }: {
         if (check.warnings.length) { setWarnings(check.warnings); return; }
       }
       const saved = await api<{ id: string }>("/orders", { method: "POST", body: body() });
-      onSaved(saved.id);
+      // The file needs the order's id, so it goes up right after. The order is saved either way:
+      // a failed upload must not lead to saving the order a second time.
+      let notice = "";
+      if (poFile) {
+        try {
+          await uploadPoFile(saved.id, poFile);
+        } catch (e) {
+          notice = `The order is saved, but the PO file was not uploaded: ${(e as Error).message} Upload it again under PO file.`;
+        }
+      }
+      onSaved(saved.id, notice);
     } catch (e) {
       setWarnings(null);
       setError((e as Error).message);
@@ -174,6 +189,10 @@ export function NewOrderDialog({ meta, clients, items, onClose, onSaved }: {
           </Field>
           <Field label="Reference"><input className="inp" value={ref} maxLength={80} onChange={(e) => setRef(e.target.value)} placeholder="WA 10 Oct" /></Field>
           <Field label="PO number" className="col-span-2 lg:col-span-2"><input className="inp" value={po} maxLength={80} onChange={(e) => setPo(e.target.value)} placeholder="The client's PO name or number" /></Field>
+          <Field label="PO file (optional)" hint="Photo or PDF, up to 5 MB. Uploaded when you save the order." className="col-span-2 lg:col-span-4">
+            <input type="file" className="inp !h-auto py-1.5 text-[13px]" accept={PO_ACCEPT}
+              onChange={(e) => { const f = e.target.files?.[0] ?? null; setPoFile(f); setError(f ? poFileProblem(f) : ""); }} />
+          </Field>
         </div>
 
         <section className="flex flex-col gap-2.5">

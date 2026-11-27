@@ -1,14 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import { Icon } from "@/components/icons";
 import { PageHeader } from "@/components/page-header";
 import { api } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { Banner, Empty, Kpi, KpiSkeleton, fmtDay, fmtStamp, pcs, type ClientLite, type ItemLite } from "../orders/shared";
+import { ConnectionTab } from "./connection";
 import { PasteDialog } from "./paste";
 import { DraftReview } from "./review";
+import { UnmatchedTab } from "./unmatched";
 import { REJECT_LABEL, type Detail, type Overview, type Row } from "./types";
 
 type Tab = "pending" | "approved" | "rejected";
@@ -18,12 +21,17 @@ const TABS: { key: Tab; label: string }[] = [
   { key: "rejected", label: "Rejected" },
 ];
 
-/** What a farm will need when its own number can be connected (PROJECT_OVERVIEW section 5). */
-const NEEDS = [
-  { title: "A phone number", text: "One that can receive an SMS or a call, and is not on normal WhatsApp. A number on the WhatsApp Business app may be kept; that depends on what Meta offers for Indian numbers at the time." },
-  { title: "A Facebook login and your business name", text: "You sign in to Meta inside LayerOne, pick or create your business, and choose a display name that Meta approves." },
-  { title: "A payment method with Meta", text: "Added to your own WhatsApp Business Account. Meta bills you directly for template messages; LayerOne adds nothing on top." },
+type Section = "drafts" | "unmatched" | "connection";
+const SECTIONS: { key: Section; label: string }[] = [
+  { key: "drafts", label: "Drafts" },
+  { key: "unmatched", label: "Unmatched" },
+  { key: "connection", label: "Connection" },
 ];
+/** A link such as ?tab=unmatched or ?draft=<id> (from a notification) opens the right place. */
+function fromAddress(q: { get(name: string): string | null }): { section: Section; draft: string | null } {
+  const tab = q.get("tab");
+  return { section: tab === "unmatched" || tab === "connection" ? tab : "drafts", draft: q.get("draft") };
+}
 
 function DraftCard({ row, active, today, onOpen }: { row: Row; active: boolean; today: string; onOpen: () => void }) {
   const name = row.client || (row.clientNameRaw ? `“${row.clientNameRaw}”` : "Client not known");
@@ -44,6 +52,7 @@ function DraftCard({ row, active, today, onOpen }: { row: Row; active: boolean; 
         {row.status === "pending" && row.duplicates > 0 && <span className="pill pill-urg">Possible duplicate</span>}
         {row.command === "add" && <span className="pill pill-pri">Adds to {row.targetOrder?.ref}</span>}
         {row.status === "approved" && row.order && <span className="pill pill-ok">Order {row.order.ref}</span>}
+        {row.status === "approved" && row.autoApproved && <span className="pill pill-info">Auto-approved</span>}
         {row.status === "rejected" && <span className="pill pill-urg">{REJECT_LABEL[row.rejectReason] ?? row.rejectReason}</span>}
         {row.status === "pending" && <span className="text-[11.5px] text-dim ml-auto tabular-nums">due {fmtDay(row.dueDate, today)}</span>}
       </div>
@@ -52,6 +61,11 @@ function DraftCard({ row, active, today, onOpen }: { row: Row; active: boolean; 
 }
 
 export default function WhatsappView() {
+  // useSearchParams needs a Suspense boundary
+  return <Suspense fallback={null}><WhatsappScreen /></Suspense>;
+}
+
+function WhatsappScreen() {
   const { session } = useSession();
   const role = session.user.role;
   const enabled = session.tenant!.modules.includes("whatsapp");
@@ -64,11 +78,31 @@ export default function WhatsappView() {
   const [rows, setRows] = useState<{ tab: Tab; list: Row[] } | null>(null);
   const [clients, setClients] = useState<ClientLite[] | null>(null);
   const [items, setItems] = useState<ItemLite[] | null>(null);
-  const [selected, setSelected] = useState<string | null>(null);
+  // The router's own view of the address: during a client-side navigation
+  // window.location still shows the page being left when this first renders.
+  const params = useSearchParams();
+  const address = params.toString();
+  const [start] = useState(() => fromAddress(params));
+  const [section, setSection] = useState<Section>(start.section);
+  const [selected, setSelected] = useState<string | null>(start.draft);
   const [detail, setDetail] = useState<Detail | null>(null);
   const [error, setError] = useState("");
   const [q, setQ] = useState("");
   const [pasting, setPasting] = useState(false);
+  // A notification tapped while this page is already open changes only the query.
+  const [seenAddress, setSeenAddress] = useState(address);
+  if (address !== seenAddress) {
+    setSeenAddress(address);
+    if (address) {
+      const next = fromAddress(params);
+      setSection(next.section);
+      if (next.draft) {
+        setTab("pending");
+        setSelected(next.draft);
+        setQ("");
+      }
+    }
+  }
 
   const load = useCallback(() => {
     api<Overview>("/whatsapp/overview").then((o) => { setOverview(o); setError(""); }).catch((e) => setError(e.message));
@@ -118,6 +152,17 @@ export default function WhatsappView() {
   }
 
   const switchTab = (t: Tab) => { setTab(t); setSelected(null); setQ(""); };
+  /** The query is dropped once the person moves on, so the same link works again. */
+  const pickSection = (s: Section) => {
+    setSection(s);
+    if (window.location.search) window.history.replaceState(null, "", window.location.pathname);
+  };
+  /** From the Unmatched inbox: show the draft in whichever list it is in now. */
+  const openDraft = (id: string) => {
+    api<Detail>(`/whatsapp/drafts/${id}`)
+      .then((d) => { setDetail(d); setTab(d.status); setSelected(d.id); setQ(""); setSection("drafts"); })
+      .catch((e) => setError(e.message));
+  };
   const current = detail && detail.id === activeId ? detail : null;
   const ready = !!(overview && list && clients && items);
   const activeClients = clients?.filter((c) => c.active) ?? [];
@@ -139,13 +184,37 @@ export default function WhatsappView() {
             <Kpi icon="inbox" label="Drafts to review" value={k.pending} tone={k.pending ? "att" : "ok"} />
             <Kpi icon="clock" label="Lines needing a decision" value={k.linesNeedingDecision} tone={k.linesNeedingDecision ? "att" : "ok"} />
             <Kpi icon="check" label="Approved this week" value={k.approvedThisWeek} tone="pri" />
-            <Kpi icon="chat" label="API not connected" value={<span className="text-[17px]">Paste mode</span>} tone="pri" />
+            <Kpi icon="chat" label="Unmatched messages" value={overview!.unmatched} tone={overview!.unmatched ? "att" : "ok"} />
+          </div>
+        )}
+
+        {ready && (
+          <div className="flex flex-wrap items-center gap-3 border-b border-line">
+            <div role="tablist" aria-label="WhatsApp sections" className="flex gap-1">
+              {SECTIONS.map((s) => (
+                <button
+                  key={s.key} role="tab" aria-selected={section === s.key} onClick={() => pickSection(s.key)}
+                  className={`h-9 px-3 text-[13.5px] font-medium border-b-2 -mb-px transition-colors ${section === s.key ? "border-pri text-fg" : "border-transparent text-mut hover:text-fg"}`}
+                >
+                  {s.label}
+                  {s.key === "unmatched" && overview!.unmatched > 0 && <span className="pill pill-att ml-1.5 tabular-nums">{overview!.unmatched}</span>}
+                </button>
+              ))}
+            </div>
+            <span className="ml-auto pb-1.5 flex items-center gap-2 text-[12.5px] text-mut">
+              {overview!.connection.connected
+                ? <><span className="pill pill-ok">Connected</span><span className="tabular-nums hidden sm:inline">{overview!.connection.receivingNumber}</span></>
+                : <><span className="pill">Paste mode</span><span className="hidden sm:inline">your own number is not connected</span></>}
+            </span>
           </div>
         )}
 
         {!ready && !error && <div className="card h-80 animate-pulse !bg-s2" />}
 
-        {ready && (
+        {ready && section === "unmatched" && <UnmatchedTab clients={clients!} tag={overview!.tag} onChanged={load} onOpenDraft={openDraft} />}
+        {ready && section === "connection" && <ConnectionTab tag={overview!.tag} owner={role === "tenant_admin"} onChanged={load} />}
+
+        {ready && section === "drafts" && (
           <>
             <div className="flex flex-wrap items-center gap-2">
               <div role="tablist" className="inline-flex rounded-lg border border-line bg-s1 p-0.5">
@@ -191,35 +260,6 @@ export default function WhatsappView() {
                 ) : activeId ? <div className="card h-96 animate-pulse !bg-s2" /> : <div className="card px-6 py-10 text-center text-[13.5px] text-mut">Pick a draft on the left.</div>}
               </div>
             )}
-
-            {/* honest status of the API connection */}
-            <section className="card p-5">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="grid place-items-center w-9 h-9 rounded-lg bg-pri/10 text-pri flex-none"><Icon name="chat" size={18} /></span>
-                <div className="min-w-0 flex-1">
-                  <h2 className="font-semibold text-[14.5px]">How to connect your WhatsApp number</h2>
-                  <p className="text-[12.5px] text-mut">So tagged messages arrive here by themselves and replies go out from your own number.</p>
-                </div>
-                <span className="pill pill-att">Not available yet</span>
-              </div>
-              <p className="text-[13px] text-mut mt-3 max-w-3xl">
-                Connecting a number needs Meta&apos;s approval of LayerOne as a WhatsApp provider, which we do not have yet. Until then nothing is sent or received
-                automatically: you paste the client&apos;s message here, and the app prepares each reply for you to send from your own WhatsApp with one tap.
-                When connecting opens, you will need:
-              </p>
-              <ol className="grid gap-3 md:grid-cols-3 mt-3">
-                {NEEDS.map((n, i) => (
-                  <li key={n.title} className="rounded-lg border border-line p-3.5">
-                    <div className="flex items-center gap-2">
-                      <span className="grid place-items-center w-5 h-5 rounded-full bg-s3 text-[11.5px] font-semibold tabular-nums">{i + 1}</span>
-                      <span className="font-medium text-[13.5px]">{n.title}</span>
-                    </div>
-                    <p className="text-[12.5px] text-mut mt-1.5">{n.text}</p>
-                  </li>
-                ))}
-              </ol>
-              <p className="text-[12px] text-dim mt-3">WhatsApp groups cannot be read by any app. A list from a group is forwarded, or pasted here, with {overview!.tag} and the client&apos;s name on line one.</p>
-            </section>
           </>
         )}
       </main>

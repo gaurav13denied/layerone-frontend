@@ -1,5 +1,7 @@
+"use client";
+
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Icon, Logo } from "./icons";
 import { ThemeToggle } from "./theme-toggle";
 
@@ -9,7 +11,7 @@ const POINTS = [
   "Bills sent on WhatsApp with one tap",
 ];
 
-/** Two-column frame shared by the login and sign-up pages. */
+/** Two-column frame shared by the login, sign-up and account link pages. */
 export function AuthShell({ title, subtitle, children, footer }: {
   title: string;
   subtitle: string;
@@ -48,6 +50,82 @@ export function AuthShell({ title, subtitle, children, footer }: {
           </ul>
         </div>
       </aside>
+    </div>
+  );
+}
+
+/** Explains a long wait: the free server sleeps and takes about a minute to start. */
+export function SlowNotice({ waiting }: { waiting: boolean }) {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!waiting) return;
+    const id = setTimeout(() => setSlow(true), 5000);
+    return () => {
+      clearTimeout(id);
+      setSlow(false);
+    };
+  }, [waiting]);
+  return (
+    <p role="status" className={slow ? "text-sm text-mut text-center" : "sr-only"}>
+      {slow ? "Waking up the server. After a quiet spell this can take up to a minute." : ""}
+    </p>
+  );
+}
+
+const onHashChange = (notify: () => void) => {
+  window.addEventListener("hashchange", notify);
+  return () => window.removeEventListener("hashchange", notify);
+};
+
+/**
+ * The one-time token from an emailed or copied link (…#token=abc).
+ * null until the page is running in the browser, "" if the link has none.
+ */
+export function useLinkToken() {
+  return useSyncExternalStore<string | null>(
+    onHashChange,
+    () => new URLSearchParams(window.location.hash.slice(1)).get("token") ?? "",
+    () => null,
+  );
+}
+
+/** New password typed twice. Read it with readNewPassword(). */
+export function NewPasswordFields({ label = "New password", autoFocus = false }: { label?: string; autoFocus?: boolean }) {
+  return (
+    <>
+      <label className="flex flex-col gap-1.5">
+        <span className="lbl">{label}</span>
+        <input name="password" type="password" required minLength={8} maxLength={72} autoFocus={autoFocus} autoComplete="new-password" className="inp" placeholder="At least 8 characters" />
+      </label>
+      <label className="flex flex-col gap-1.5">
+        <span className="lbl">Type it again</span>
+        <input name="confirm" type="password" required minLength={8} maxLength={72} autoComplete="new-password" className="inp" />
+      </label>
+    </>
+  );
+}
+
+export function readNewPassword(f: FormData) {
+  const password = String(f.get("password") ?? "");
+  return { password, error: password === String(f.get("confirm") ?? "") ? "" : "The two passwords are not the same." };
+}
+
+/** A one-time link for the signed-in person to pass on, with a copy button. */
+export function CopyLink({ link }: { link: string }) {
+  const input = useRef<HTMLInputElement>(null);
+  const [copied, setCopied] = useState(false);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(link);
+      setCopied(true);
+    } catch {
+      input.current?.select(); // clipboard blocked: leave it selected for Ctrl+C
+    }
+  }
+  return (
+    <div className="flex gap-2">
+      <input ref={input} readOnly value={link} aria-label="One-time link" className="inp flex-1 min-w-0" onFocus={(e) => e.currentTarget.select()} />
+      <button type="button" className="btn btn-pri" onClick={copy}>{copied ? "Copied" : "Copy"}</button>
     </div>
   );
 }

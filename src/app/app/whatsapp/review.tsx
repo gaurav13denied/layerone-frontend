@@ -37,7 +37,19 @@ function Bubble({ body, mine, caption }: { body: string; mine?: boolean; caption
 
 /* ---------- prepared confirmation ---------- */
 
-function ConfirmationCard({ c, order, onSent }: { c: Confirmation; order: { id: string; ref: string } | null; onSent: (c: Confirmation) => void }) {
+const SENT_STATE: Record<Confirmation["status"], { label: string; pill: string }> = {
+  prepared: { label: "Prepared, not sent", pill: "pill-att" },
+  marked_sent: { label: "Marked as sent", pill: "pill-ok" },
+  queued: { label: "Accepted by WhatsApp, waiting", pill: "pill-info" },
+  sent: { label: "Sent", pill: "pill-ok" },
+  delivered: { label: "Delivered", pill: "pill-ok" },
+  read: { label: "Read", pill: "pill-ok" },
+  failed: { label: "Not sent: failed", pill: "pill-urg" },
+};
+
+function ConfirmationCard({ c, order, onChange, onRefresh }: {
+  c: Confirmation; order: { id: string; ref: string } | null; onChange: (c: Confirmation) => void; onRefresh: () => void;
+}) {
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -50,38 +62,58 @@ function ConfirmationCard({ c, order, onSent }: { c: Confirmation; order: { id: 
       setCopied(false);
     }
   };
-  const mark = async () => {
+  const act = async (action: "mark-sent" | "send") => {
     setBusy(true);
     setError("");
     try {
-      onSent(await api<Confirmation>(`/whatsapp/messages/${c.messageId}/mark-sent`, { method: "POST" }));
+      onChange(await api<Confirmation>(`/whatsapp/messages/${c.messageId}/${action}`, { method: "POST" }));
     } catch (e) {
       setError((e as Error).message);
+      onRefresh();
     } finally {
       setBusy(false);
     }
   };
-  const sent = c.status === "marked_sent";
+  const byHand = c.status === "marked_sent";
+  const sendable = c.status === "prepared" || c.status === "failed";
+  const state = SENT_STATE[c.status] ?? SENT_STATE.prepared;
+  const when = c.status === "read" ? c.readAt : c.status === "delivered" ? c.deliveredAt : c.status === "sent" || byHand ? c.sentAt : null;
   return (
     <section className="rounded-[10px] border border-line p-4 flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="font-semibold text-[14px] flex-1">Order confirmed message</h3>
-        <span className={`pill ${sent ? "pill-ok" : "pill-att"}`}>{sent ? `Marked as sent · ${fmtStamp(c.sentAt)}` : "Prepared, not sent"}</span>
+        <span className={`pill ${state.pill}`}>{state.label}{when ? ` · ${fmtStamp(when)}` : ""}</span>
       </div>
-      <Banner text={error} />
+      <Banner text={error || (c.status === "failed" ? c.error : "")} />
       <pre className="whitespace-pre-wrap break-words font-sans text-[13.5px] leading-relaxed rounded-lg border border-line bg-s2/60 px-3.5 py-3">{c.text}</pre>
       <p className="text-[12.5px] text-mut">
         {c.waLink
-          ? <>Goes to <span className="text-fg font-medium">{c.contactName}</span> (+{c.phone}). WhatsApp opens with the text filled in; you tap Send there.</>
+          ? <>Goes to <span className="text-fg font-medium">{c.contactName}</span> (+{c.phone}).{sendable && " Open WhatsApp fills in the text; you tap Send there."}</>
           : <span className="text-attfg">{c.reason}</span>}
       </p>
+      {sendable && c.waLink && (
+        <p className="text-[12.5px] text-mut">
+          {!c.api.available
+            ? <>Send via API is not available: {c.api.reason}</>
+            : c.api.mode === "template"
+              ? "Send via API will use your approved WhatsApp template, because this person has not written in the last 24 hours. Meta may charge your WhatsApp account for it."
+              : "Send via API sends this text from your connected number: this person wrote within the last 24 hours."}
+        </p>
+      )}
       <div className="flex flex-wrap gap-2">
-        {c.waLink && <a href={c.waLink} target="_blank" rel="noopener noreferrer" className="btn btn-pri btn-sm"><Icon name="chat" size={15} />Open WhatsApp</a>}
+        {sendable && c.api.available && (
+          <button type="button" className="btn btn-pri btn-sm" disabled={busy} onClick={() => act("send")}>
+            <Icon name="arrow" size={15} />{busy ? "Working…" : c.status === "failed" ? "Send again via API" : "Send via API"}
+          </button>
+        )}
+        {sendable && c.waLink && <a href={c.waLink} target="_blank" rel="noopener noreferrer" className={`btn btn-sm ${c.api.available ? "btn-ghost" : "btn-pri"}`}><Icon name="chat" size={15} />Open WhatsApp</a>}
         <button type="button" className="btn btn-ghost btn-sm" onClick={copy}><Icon name={copied ? "check" : "orders"} size={15} />{copied ? "Copied" : "Copy text"}</button>
-        {!sent && <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={mark}><Icon name="check" size={15} />Mark as sent</button>}
+        {sendable && <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => act("mark-sent")}><Icon name="check" size={15} />Mark as sent</button>}
+        {!sendable && !byHand && <button type="button" className="btn btn-ghost btn-sm" onClick={onRefresh}>Refresh status</button>}
         {order && <Link href="/app/orders" className="btn btn-ghost btn-sm sm:ml-auto"><Icon name="arrow" size={15} />Order {order.ref} in Orders</Link>}
       </div>
-      {sent && c.sentBy && <p className="text-[12px] text-dim">Marked by {c.sentBy}. The app does not know whether WhatsApp delivered it.</p>}
+      {byHand && c.sentBy && <p className="text-[12px] text-dim">Marked by {c.sentBy}. The app does not know whether WhatsApp delivered it.</p>}
+      {!sendable && !byHand && c.sentBy && <p className="text-[12px] text-dim">Sent via API by {c.sentBy}{c.apiKind === "template" ? " as a template" : ""}. Sent, delivered and read come from WhatsApp.</p>}
     </section>
   );
 }
@@ -363,7 +395,7 @@ export function DraftReview({ d, clients, items, today, rejectReasons, onChange,
           <div className="flex flex-wrap items-center gap-2">
             <h2 className={`font-semibold text-[16px] truncate ${d.client ? "" : "text-attfg"}`}>{title}</h2>
             {d.command === "add" && <span className="pill pill-pri">Adds to order {d.targetOrder?.ref}</span>}
-            {d.status === "approved" && <span className="pill pill-ok">Approved</span>}
+            {d.status === "approved" && <span className="pill pill-ok">{d.autoApproved ? "Approved automatically" : "Approved"}</span>}
             {d.status === "rejected" && <span className="pill pill-urg">Rejected · {REJECT_LABEL[d.rejectReason] ?? d.rejectReason}</span>}
           </div>
           <div className="text-[12.5px] text-mut mt-1">
@@ -385,7 +417,10 @@ export function DraftReview({ d, clients, items, today, rejectReasons, onChange,
         {!dialog && <Banner text={error} />}
 
         {d.status === "approved" && d.confirmation && (
-          <ConfirmationCard c={d.confirmation} order={d.order} onSent={(c) => onChange({ ...d, confirmation: c })} />
+          <ConfirmationCard
+            c={d.confirmation} order={d.order} onChange={(c) => onChange({ ...d, confirmation: c })}
+            onRefresh={() => { api<Detail>(`/whatsapp/drafts/${d.id}`).then(onChange).catch((e) => setError(e.message)); }}
+          />
         )}
         {d.status === "approved" && d.leftOut.length > 0 && (
           <p className="text-[13px] text-mut">Left out and told to the client: <span className="text-fg">{d.leftOut.join(", ")}</span></p>

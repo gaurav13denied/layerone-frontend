@@ -72,7 +72,17 @@ export interface Profiles {
 }
 export interface Review {
   week: string; done: boolean; doneAt: string | null; doneBy: string; unconfirmed: Sheet[]; badReasons: string[];
-  lastWeek: { week: string; printers: { printerId: string; printer: string; done: number; failed: number; unknown: number; busyHours: number }[] };
+  lastWeek: {
+    week: string;
+    /** Left out when nothing was watched that week. */
+    idle?: Idle;
+    printers: { printerId: string; printer: string; done: number; failed: number; unknown: number; busyHours: number; idle?: Idle | null }[];
+  };
+}
+/** Idle time seen inside working hours; the idle figures are null when nothing was watched. */
+export interface Idle {
+  idleHours: number | null; waitingToHarvestHours: number | null; idleWorkPlannedHours: number | null; idleNothingPlannedHours: number | null;
+  observedHours: number; offlineHours: number; workingHours: number; observedPct: number | null;
 }
 
 /* ---------- formatting ---------- */

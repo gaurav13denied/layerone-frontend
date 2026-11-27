@@ -4,6 +4,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { inr } from "@/lib/api";
 import { BarList, ColumnChart, Donut, TrendChart } from "./charts";
+import { IdleSection } from "./idle";
 import { Card, type KpiDef, type ReportData, count, dash, monthName, num, pctText, shortDay } from "./ui";
 
 /* What each of the nine reports shows above its table: a KPI row and its
@@ -90,7 +91,7 @@ export function panelFor(d: ReportData): Panel {
           { icon: "printer", label: "Printer use", value: pctText(k.usePct), hint: `${hrs(n0(k.busyHours))} busy of ${hrs(n0(k.availableHours))} available`, bar: use, tone: tone(use, 60, 30) },
           { icon: "check", label: "Finished jobs", value: count(k.done), hint: `${count(k.jobs)} jobs · ${count(k.unknown)} ended unseen`, tone: "ok" },
           { icon: "x", label: "Failed jobs", value: count(k.failed), hint: num(k.failurePct) === null ? "No finished or failed jobs" : `${k.failurePct}% of finished + failed`, tone: n0(k.failed) ? "urg" : "ok" },
-          { icon: "clock", label: "Waiting for harvest", value: num(k.avgHarvestWaitHours) === null ? "–" : hrs(n0(k.avgHarvestWaitHours)), hint: `average per plate · ${count(k.waitingNow)} waiting now`, tone: n0(k.waitingNow) ? "att" : "pri" },
+          { icon: "clock", label: "Waiting for harvest", value: num(k.avgHarvestWaitHours) === null ? "–" : hrs(n0(k.avgHarvestWaitHours)), hint: `finish to confirm, per plate · ${count(k.waitingNow)} waiting now`, tone: n0(k.waitingNow) ? "att" : "pri" },
         ],
         charts: (
           <>
@@ -117,10 +118,7 @@ export function panelFor(d: ReportData): Panel {
                   summary="Failed jobs per item" empty="No failed jobs in this range." />
               </Card>
             </Grid>
-            <div className="card px-5 py-3 text-[13px] text-mut flex items-start gap-2.5">
-              <span className="pill">Not available yet</span>
-              <span>Idle time with nothing planned is not shown: the app does not log idle time or its reason yet, so there is no figure rather than a guess.</span>
-            </div>
+            <IdleSection kpis={k} charts={c} />
           </>
         ),
         empty: <Empty title="No printers or jobs to report">Add printers under <Go href="/app/printing">Printing</Go>. Each print then appears in the job log and in this report.</Empty>,

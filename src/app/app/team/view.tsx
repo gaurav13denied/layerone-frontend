@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { CopyLink, SlowNotice } from "@/components/auth-shell";
 import { Icon } from "@/components/icons";
 import { Modal } from "@/components/modal";
 import { PageHeader } from "@/components/page-header";
@@ -9,6 +10,19 @@ import { useSession } from "@/lib/session";
 
 interface Member {
   id: string; name: string; email: string; phone: string; role: Role; active: boolean; lastLoginAt: string | null;
+  invitePending: boolean; inviteExpiresAt: string | null;
+}
+
+/** What the server says about an invitation. `link` is present only when it was not emailed. */
+interface InviteResult { emailed: boolean; emailFailed: boolean; expiresAt: string; link?: string }
+type Shown = InviteResult & { name: string; email: string };
+
+const shortDate = (iso: string) => new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+
+function statusOf(m: Member) {
+  if (!m.active) return { label: "Deactivated", pill: "" };
+  if (!m.invitePending) return { label: "Active", pill: "pill-ok" };
+  return m.inviteExpiresAt ? { label: "Invited", pill: "pill-info" } : { label: "Invite expired", pill: "pill-att" };
 }
 
 const ROLES: { role: Role; hint: string }[] = [
@@ -20,10 +34,11 @@ const ROLES: { role: Role; hint: string }[] = [
 ];
 
 export default function TeamPage() {
-  const { session } = useSession();
+  const { session, openAccount } = useSession();
   const [team, setTeam] = useState<Member[] | null>(null);
   const [error, setError] = useState("");
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState<"invite" | "password" | null>(null);
+  const [shown, setShown] = useState<Shown | null>(null);
   const [formError, setFormError] = useState("");
   const [busy, setBusy] = useState(false);
   const isAdmin = session.user.role === "tenant_admin";
@@ -44,12 +59,15 @@ export default function TeamPage() {
     const f = new FormData(e.currentTarget);
     setBusy(true);
     setFormError("");
+    const body = { name: String(f.get("name")), email: String(f.get("email")), role: f.get("role") };
     try {
-      await api("/users", {
-        method: "POST",
-        body: { name: f.get("name"), email: f.get("email"), role: f.get("role"), password: f.get("password") },
-      });
-      setAdding(false);
+      if (adding === "invite") {
+        const res = await api<InviteResult>("/users/invite", { method: "POST", body });
+        setShown({ ...res, name: body.name, email: body.email.toLowerCase() });
+      } else {
+        await api("/users", { method: "POST", body: { ...body, password: f.get("password") } });
+      }
+      setAdding(null);
       load();
     } catch (err) {
       setFormError((err as Error).message);
@@ -58,10 +76,25 @@ export default function TeamPage() {
     }
   }
 
+  async function resend(m: Member) {
+    setError("");
+    try {
+      const res = await api<InviteResult>(`/users/${m.id}/invite/resend`, { method: "POST" });
+      setShown({ ...res, name: m.name, email: m.email });
+    } catch (err) {
+      setError((err as Error).message);
+    }
+    load();
+  }
+
+  const open = (kind: "invite" | "password") => { setFormError(""); setAdding(kind); };
+
   if (!isAdmin) {
     return (
       <>
-        <PageHeader title="Team & roles" />
+        <PageHeader title="Team & roles">
+          <button className="btn btn-ghost btn-sm" onClick={openAccount}>Change my password</button>
+        </PageHeader>
         <p className="p-8 text-mut">Only the farm&apos;s admin can manage the team.</p>
       </>
     );
@@ -69,9 +102,11 @@ export default function TeamPage() {
 
   return (
     <>
-      <PageHeader title="Team & roles" sub={team ? `${team.length} people at ${session.tenant!.name}` : undefined}>
-        <button className="btn btn-pri btn-sm" onClick={() => { setFormError(""); setAdding(true); }}>
-          <Icon name="plus" size={17} />Add person
+      <PageHeader title="Team & roles" sub={team ? `${team.length} ${team.length === 1 ? "person" : "people"} at ${session.tenant!.name}` : undefined}>
+        <button className="btn btn-ghost btn-sm" onClick={openAccount}>Change my password</button>
+        <button className="btn btn-ghost btn-sm" onClick={() => open("password")}>Add with password</button>
+        <button className="btn btn-pri btn-sm" onClick={() => open("invite")}>
+          <Icon name="plus" size={17} />Invite person
         </button>
       </PageHeader>
 
@@ -84,6 +119,7 @@ export default function TeamPage() {
               {!team && <tr><td colSpan={5} className="text-mut">Loading…</td></tr>}
               {team?.map((m) => {
                 const me = m.id === session.user.id;
+                const status = statusOf(m);
                 return (
                   <tr key={m.id} className={m.active ? "" : "opacity-55"}>
                     <td>
@@ -104,9 +140,25 @@ export default function TeamPage() {
                     <td className="text-mut text-sm whitespace-nowrap">
                       {m.lastLoginAt ? new Date(m.lastLoginAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "Never"}
                     </td>
-                    <td><span className={`pill ${m.active ? "pill-ok" : ""}`}>{m.active ? "Active" : "Deactivated"}</span></td>
+                    <td>
+                      <span className={`pill ${status.pill}`}>{status.label}</span>
+                      {m.invitePending && m.inviteExpiresAt && <div className="text-[12px] text-mut mt-1 whitespace-nowrap">Link works until {shortDate(m.inviteExpiresAt)}</div>}
+                    </td>
                     <td className="text-right whitespace-nowrap">
-                      {!me && (
+                      {!me && m.invitePending && m.active && (
+                        <>
+                          <button className="btn btn-ghost btn-sm" onClick={() => resend(m)} title="Makes a new link. The old one stops working.">
+                            {session.emailAvailable ? "Resend invite" : "New invite link"}
+                          </button>
+                          <button
+                            className="btn btn-ghost btn-sm ml-2 !text-urgfg"
+                            onClick={() => { if (confirm(`Cancel the invitation for ${m.name}? Their link stops working.`)) run(api(`/users/${m.id}/invite`, { method: "DELETE" })); }}
+                          >
+                            Revoke
+                          </button>
+                        </>
+                      )}
+                      {!me && !(m.invitePending && m.active) && (
                         <>
                           <button className="btn btn-ghost btn-sm" onClick={() => run(api(`/users/${m.id}`, { method: "PATCH", body: { active: !m.active } }))}>
                             {m.active ? "Deactivate" : "Activate"}
@@ -141,8 +193,15 @@ export default function TeamPage() {
       </main>
 
       {adding && (
-        <Modal title="Add a team member" onClose={() => setAdding(false)}>
+        <Modal title={adding === "invite" ? "Invite a person" : "Add with a temporary password"} onClose={() => setAdding(null)}>
           <form onSubmit={add} className="flex flex-col gap-4">
+            {adding === "invite" && (
+              <p className="text-sm text-mut">
+                {session.emailAvailable
+                  ? "We email them a link to choose their own password. It works once, for 7 days."
+                  : "Email isn't set up yet, so you will get a link to send them yourself. They use it to choose their own password."}
+              </p>
+            )}
             <label className="flex flex-col gap-1.5"><span className="lbl">Name</span>
               <input name="name" required minLength={2} autoFocus className="inp" /></label>
             <label className="flex flex-col gap-1.5"><span className="lbl">Email (their login)</span>
@@ -151,11 +210,38 @@ export default function TeamPage() {
               <select name="role" className="inp" defaultValue="operator">
                 {ROLES.map((r) => <option key={r.role} value={r.role}>{ROLE_LABEL[r.role]} – {r.hint}</option>)}
               </select></label>
-            <label className="flex flex-col gap-1.5"><span className="lbl">Temporary password</span>
-              <input name="password" type="password" required minLength={8} className="inp" placeholder="At least 8 characters" autoComplete="new-password" /></label>
+            {adding === "password" && (
+              <label className="flex flex-col gap-1.5"><span className="lbl">Temporary password</span>
+                <input name="password" type="password" required minLength={8} className="inp" placeholder="At least 8 characters" autoComplete="new-password" /></label>
+            )}
             {formError && <p role="alert" className="text-sm text-urgfg">{formError}</p>}
-            <button className="btn btn-pri mt-1" disabled={busy}>{busy ? "Adding…" : "Add to team"}</button>
+            <button className="btn btn-pri mt-1" disabled={busy}>
+              {adding === "invite" ? (busy ? "Inviting…" : "Send invitation") : busy ? "Adding…" : "Add to team"}
+            </button>
+            <SlowNotice waiting={busy} />
           </form>
+        </Modal>
+      )}
+
+      {shown && (
+        <Modal title={shown.emailed ? "Invitation sent" : "Send this link yourself"} onClose={() => setShown(null)}>
+          <div className="flex flex-col gap-4">
+            {shown.emailed ? (
+              <p className="text-sm">We emailed the invitation to <b>{shown.email}</b>. The link works once, until {shortDate(shown.expiresAt)}.</p>
+            ) : (
+              <>
+                <p className="text-sm">
+                  <b>No email was sent</b> ({shown.emailFailed ? "sending it failed" : "email isn't set up yet"}). Copy this link and send it to {shown.name} yourself, for example on WhatsApp.
+                </p>
+                {shown.link && <CopyLink link={shown.link} />}
+                <p className="text-[13px] text-mut">
+                  The link is shown only this once. Send it only to {shown.name}: whoever has it can set the password. It works once, until {shortDate(shown.expiresAt)}.
+                  If you lose it, make a new one from the team list.
+                </p>
+              </>
+            )}
+            <button className="btn btn-ghost" onClick={() => setShown(null)}>Done</button>
+          </div>
         </Modal>
       )}
     </>

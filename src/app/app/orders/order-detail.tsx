@@ -4,20 +4,24 @@ import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Icon } from "@/components/icons";
 import { api } from "@/lib/api";
+import { EditItemsDialog } from "./edit-items";
 import type { OrdersMeta } from "./new-order";
+import { PoFileSection, type PoFile } from "./po-file";
 import {
   ACTIVE, Banner, DELIVERY_STATUS, Dialog, DuePill, Field, MessageBox, ORDER_STATUS, STAGES,
-  fmtDay, fmtStamp, itemLabel, type Markers, type Share,
+  fmtDay, fmtStamp, itemLabel, type ItemLite, type Markers, type Share,
 } from "./shared";
 
 export interface OrderRow extends Markers {
   id: string; number: number; ref: string; reference: string; poNumber: string; clientId: string; client: string;
   type: "small" | "bulk"; status: string; source: string; orderDate: string; dueDate: string; note: string;
   cancelReason: string; shortCloseReason: string; lineCount: number; items: string[]; left: number; risk: "urgent" | "attention" | null;
+  hasPoFile: boolean;
 }
 interface DLine extends Markers {
   id: string; itemId: string; item: string; variant: string; qty: number; packOf: number; note: string; left: number;
   stock: { locationId: string; location: string; qty: number }[];
+  harvestRecords: number; minPieces: number; locked: boolean;
 }
 interface DHarvest {
   id: string; orderLineId: string; item: string; location: string; good: number; bad: number; badReason: string; harvestedBy: string; harvestedAt: string;
@@ -26,9 +30,9 @@ interface DParcel {
   id: string; shippedOn: string; location: string; courier: string; awb: string; trackingLink: string | null; deliveryStatus: string;
   deliveredOn: string | null; expectedBy: string; late: boolean; billed: boolean; lines: { orderLineId: string; item: string; qty: number }[];
 }
-interface Detail extends OrderRow { canRecord: boolean; lines: DLine[]; harvests: DHarvest[]; parcels: DParcel[] }
+interface Detail extends OrderRow { canRecord: boolean; poFile: PoFile | null; lines: DLine[]; harvests: DHarvest[]; parcels: DParcel[] }
 
-type Sub = null | { kind: "harvest"; line: DLine } | { kind: "cancel" } | { kind: "short" } | { kind: "share" } | { kind: "edit" };
+type Sub = null | { kind: "harvest"; line: DLine } | { kind: "cancel" } | { kind: "short" } | { kind: "share" } | { kind: "edit" } | { kind: "items" };
 
 /** "Record printed pieces": good pieces go into printed stock; bad pieces need a reason. */
 function HarvestDialog({ line, meta, onClose, onSaved }: { line: DLine; meta: OrdersMeta; onClose: () => void; onSaved: () => void }) {
@@ -186,11 +190,14 @@ function EditDialog({ order, onClose, onSaved }: { order: Detail; onClose: () =>
 }
 
 /** One order: lines with the six numbers per item, printed pieces, parcels and the manual actions. */
-export function OrderDrawer({ id, meta, canEdit, canHarvest, onClose, onChanged }: {
-  id: string; meta: OrdersMeta; canEdit: boolean; canHarvest: boolean; onClose: () => void; onChanged: () => void;
+export function OrderDrawer({ id, meta, items, canEdit, canHarvest, notice: opening = "", onClose, onChanged }: {
+  id: string; meta: OrdersMeta; items: ItemLite[]; canEdit: boolean; canHarvest: boolean;
+  /** Something the person must know on opening, e.g. the PO file did not upload. */
+  notice?: string; onClose: () => void; onChanged: () => void;
 }) {
   const [order, setOrder] = useState<Detail | null>(null);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState(opening);
   const [sub, setSub] = useState<Sub>(null);
 
   const load = useCallback(() => {
@@ -238,6 +245,7 @@ export function OrderDrawer({ id, meta, canEdit, canHarvest, onClose, onChanged 
             <Banner text={error} />
             {order.status === "cancelled" && <Banner text={`Cancelled: ${order.cancelReason}`} />}
             {order.status === "short_closed" && <Banner tone="att" text={`Short-closed: ${order.shortCloseReason}`} />}
+            <Banner tone="att" text={notice} />
 
             {/* where the order stands */}
             <section className="rounded-lg border border-line p-4">
@@ -266,7 +274,18 @@ export function OrderDrawer({ id, meta, canEdit, canHarvest, onClose, onChanged 
 
             {/* lines */}
             <section>
-              <h3 className="font-semibold text-[14px] mb-2">Items</h3>
+              <div className="flex flex-wrap items-center gap-2 mb-2">
+                <h3 className="font-semibold text-[14px] flex-1">Items</h3>
+                {canEdit && active && (
+                  <button className="btn btn-ghost btn-sm" onClick={() => { setNotice(""); setSub({ kind: "items" }); }}>Edit items</button>
+                )}
+                {canEdit && !active && (
+                  <span className="text-[12.5px] text-mut">
+                    {order.status === "cancelled" || order.status === "short_closed" ? "Reopen the order to edit its items."
+                      : order.status === "closed" ? "Closed: everything is delivered, so items are fixed." : ""}
+                  </span>
+                )}
+              </div>
               <div className="rounded-lg border border-line overflow-x-auto">
                 <table className="tbl min-w-[700px]">
                   <thead>
@@ -300,6 +319,8 @@ export function OrderDrawer({ id, meta, canEdit, canHarvest, onClose, onChanged 
               </div>
               <p className="text-[12px] text-mut mt-2">Billed and Paid fill in once the parcel has its bill. All numbers are worked out from harvests, parcels and bills.</p>
             </section>
+
+            <PoFileSection orderId={order.id} file={order.poFile} canEdit={canEdit} onChanged={() => { setNotice(""); changed(); }} />
 
             {/* printed pieces */}
             <section>
@@ -368,6 +389,9 @@ export function OrderDrawer({ id, meta, canEdit, canHarvest, onClose, onChanged 
       {order && (sub?.kind === "cancel" || sub?.kind === "short") && <ReasonDialog kind={sub.kind} order={order} onClose={() => setSub(null)} onDone={changed} />}
       {order && sub?.kind === "share" && <ShareDialog order={order} onClose={() => setSub(null)} />}
       {order && sub?.kind === "edit" && <EditDialog order={order} onClose={() => setSub(null)} onSaved={changed} />}
+      {order && sub?.kind === "items" && (
+        <EditItemsDialog order={order} items={items} onClose={() => setSub(null)} onSaved={(n) => { setNotice(n); changed(); }} />
+      )}
     </>
   );
 }

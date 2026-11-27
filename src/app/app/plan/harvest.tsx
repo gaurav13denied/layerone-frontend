@@ -6,10 +6,21 @@ import { Modal } from "@/components/modal";
 import { api } from "@/lib/api";
 import {
   Banner, Card, Empty, ErrorBox, Field, JOB_RESULT, Skeleton, dayLabel, duration, plural, when,
-  type FileName, type FileNames, type HarvestBoard, type Job, type Review, type Sheet,
+  type FileName, type FileNames, type HarvestBoard, type Idle, type Job, type Review, type Sheet,
 } from "./ui";
 
 const waited = (min: number) => (min < 60 ? `${min} min` : min < 1440 ? `${Math.floor(min / 60)} h ${min % 60} min` : `${Math.floor(min / 1440)} d`);
+
+/** Last week's idle time in one line, always with how much of the week was actually watched. */
+function IdleLine({ idle }: { idle?: Idle }) {
+  return (
+    <p className="px-5 pb-3 text-[13px] text-mut">
+      {!idle || idle.idleHours === null
+        ? "No idle time to show: the printers were not watched in working hours that week."
+        : <><b className="text-fg font-semibold tabular-nums">{idle.idleHours} printer-hours idle</b> in working hours: {idle.waitingToHarvestHours} h waiting to be harvested, {idle.idleWorkPlannedHours} h with work planned, {idle.idleNothingPlannedHours} h with nothing planned. Watched {idle.observedPct ?? 0}% of working hours; the rest is unknown.</>}
+    </p>
+  );
+}
 
 /* ================= confirm a harvest ================= */
 
@@ -448,10 +459,19 @@ export function ReviewPanel({ refreshKey, canHarvest, onChanged, onName }: {
       )}
 
       {review.lastWeek.printers.length > 0 && (
-        <Card title="Last week, closed" sub={`Week of ${dayLabel(review.lastWeek.week)}: finished and failed jobs per printer`}>
+        <Card title="Last week, closed" sub={`Week of ${dayLabel(review.lastWeek.week)}: jobs and idle time per printer`}>
+          <IdleLine idle={review.lastWeek.idle} />
           <div className="overflow-x-auto border-t border-line">
-            <table className="tbl min-w-[520px]">
-              <thead><tr><th>Printer</th><th className="!text-right">Finished</th><th className="!text-right">Failed</th><th className="!text-right">Ended unseen</th><th className="!text-right">Busy hours</th></tr></thead>
+            <table className="tbl min-w-[820px]">
+              <thead>
+                <tr>
+                  <th>Printer</th><th className="!text-right">Finished</th><th className="!text-right">Failed</th><th className="!text-right">Ended unseen</th><th className="!text-right">Busy hours</th>
+                  <th className="!text-right" title="A finished plate not yet confirmed or cleared">Waiting to harvest (h)</th>
+                  <th className="!text-right" title="Free while the published plan still had work for it">Idle, work planned (h)</th>
+                  <th className="!text-right" title="Free with no work on the published plan">Idle, nothing planned (h)</th>
+                  <th className="!text-right" title="Share of working hours the app watched">Observed</th>
+                </tr>
+              </thead>
               <tbody>
                 {review.lastWeek.printers.map((p) => (
                   <tr key={p.printerId}>
@@ -460,6 +480,10 @@ export function ReviewPanel({ refreshKey, canHarvest, onChanged, onName }: {
                     <td className={`text-right tabular-nums ${p.failed ? "text-urgfg font-semibold" : ""}`}>{p.failed}</td>
                     <td className="text-right tabular-nums">{p.unknown}</td>
                     <td className="text-right tabular-nums">{p.busyHours}</td>
+                    <td className="text-right tabular-nums">{p.idle?.waitingToHarvestHours ?? "–"}</td>
+                    <td className="text-right tabular-nums">{p.idle?.idleWorkPlannedHours ?? "–"}</td>
+                    <td className="text-right tabular-nums">{p.idle?.idleNothingPlannedHours ?? "–"}</td>
+                    <td className="text-right tabular-nums text-mut">{p.idle?.observedPct != null ? `${p.idle.observedPct}%` : "–"}</td>
                   </tr>
                 ))}
               </tbody>

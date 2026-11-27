@@ -1,210 +1,44 @@
 "use client";
 
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Icon } from "@/components/icons";
 import { Modal } from "@/components/modal";
 import { PageHeader } from "@/components/page-header";
 import { api } from "@/lib/api";
 import { useSession } from "@/lib/session";
+import { ClientFields, DuePill, ErrorBox, Field, clientBody, csv, str, type Client, type MyFollowUps } from "./shared";
 
-interface Client {
-  id: string; name: string; legalName: string; gstin: string; state: string; billingAddress: string;
-  shippingAddresses: string[]; defaultOrderType: "small" | "bulk"; paymentTermsDays: number;
-  tags: string[]; source: string; notes: string; active: boolean; contactCount: number;
-}
-interface Contact {
-  id: string; name: string; role: string; phone: string;
-  whatsappOptIn: boolean; receivesUpdates: boolean; receivesBills: boolean;
-}
-interface ClientDetail extends Client { contacts: Contact[] }
 interface Item {
   id: string; name: string; variants: string[]; aliases: string[];
   clientId: string | null; clientName: string | null; hsn: string; active: boolean;
 }
 
-const csv = (v: FormDataEntryValue | null) => String(v ?? "").split(",").map((s) => s.trim()).filter(Boolean);
-const lines = (v: FormDataEntryValue | null) => String(v ?? "").split("\n").map((s) => s.trim()).filter(Boolean);
-const str = (v: FormDataEntryValue | null) => String(v ?? "").trim();
-
-function ErrorBox({ text }: { text: string }) {
-  return text ? <p role="alert" className="text-sm text-urgfg">{text}</p> : null;
-}
-
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return <label className="flex flex-col gap-1.5"><span className="lbl">{label}</span>{children}</label>;
-}
-
-/** Profile fields shared by "Add client" and the client detail editor. */
-function ClientFields({ c, disabled }: { c?: Client; disabled?: boolean }) {
+/** Follow-ups assigned to me that are due today or overdue. */
+function MyDue({ data, onDone }: { data: MyFollowUps; onDone: (id: string) => void }) {
+  const later = data.upcoming ? `${data.upcoming} more coming up` : "";
   return (
-    <fieldset disabled={disabled} className="flex flex-col gap-4 min-w-0">
-      <Field label="Name"><input name="name" required minLength={2} defaultValue={c?.name} autoFocus={!c} className="inp" placeholder="Orbit Toys" /></Field>
-      <Field label="Legal name (printed on bills)"><input name="legalName" defaultValue={c?.legalName} className="inp" placeholder="Orbit Toys Pvt Ltd" /></Field>
-      <div className="grid grid-cols-2 gap-4">
-        <Field label="GSTIN"><input name="gstin" defaultValue={c?.gstin} maxLength={15} className="inp font-mono uppercase" placeholder="27ABCDE1234F1Z5" /></Field>
-        <Field label="State"><input name="state" defaultValue={c?.state} className="inp" placeholder="Maharashtra" /></Field>
+    <section aria-label="My follow-ups due" className="card">
+      <div className={`flex flex-wrap items-center gap-2 px-4 py-2.5 ${data.due.length ? "border-b border-line" : ""}`}>
+        <span className="chip !w-7 !h-7"><Icon name="clock" size={15} /></span>
+        <h2 className="font-semibold text-[14px]">My follow-ups due</h2>
+        {data.due.length > 0 && <span className="pill pill-att !h-5 !text-[11px] tabular-nums">{data.due.length}</span>}
+        <span className="text-[12.5px] text-mut">{data.due.length ? later : ["Nothing due today", later].filter(Boolean).join(" · ")}</span>
       </div>
-      <div className="grid grid-cols-2 gap-4">
-        <Field label="Usual order type">
-          <select name="defaultOrderType" defaultValue={c?.defaultOrderType ?? "small"} className="inp">
-            <option value="small">Small</option><option value="bulk">Bulk</option>
-          </select>
-        </Field>
-        <Field label="Payment terms (days)"><input name="paymentTermsDays" type="number" min={0} max={365} defaultValue={c?.paymentTermsDays ?? 15} className="inp" /></Field>
-      </div>
-      <Field label="Billing address"><textarea name="billingAddress" rows={2} defaultValue={c?.billingAddress} className="inp" /></Field>
-      <Field label="Shipping addresses (one per line)"><textarea name="shippingAddresses" rows={2} defaultValue={c?.shippingAddresses.join("\n")} className="inp" /></Field>
-      <div className="grid grid-cols-2 gap-4">
-        <Field label="Tags (comma separated)"><input name="tags" defaultValue={c?.tags.join(", ")} className="inp" placeholder="bulk buyer" /></Field>
-        <Field label="How they found you"><input name="source" defaultValue={c?.source} className="inp" placeholder="Referral" /></Field>
-      </div>
-      <Field label="Notes"><textarea name="notes" rows={2} defaultValue={c?.notes} className="inp" /></Field>
-    </fieldset>
-  );
-}
-
-function clientBody(f: FormData) {
-  return {
-    name: str(f.get("name")),
-    legalName: str(f.get("legalName")),
-    gstin: str(f.get("gstin")).toUpperCase(),
-    state: str(f.get("state")),
-    defaultOrderType: str(f.get("defaultOrderType")),
-    paymentTermsDays: Number(f.get("paymentTermsDays")) || 0,
-    billingAddress: str(f.get("billingAddress")),
-    shippingAddresses: lines(f.get("shippingAddresses")),
-    tags: csv(f.get("tags")),
-    source: str(f.get("source")),
-    notes: str(f.get("notes")),
-  };
-}
-
-/** One client: editable profile and the people there. */
-function ClientDetailModal({ id, canWrite, onClose, onChanged }: {
-  id: string; canWrite: boolean; onClose: () => void; onChanged: () => void;
-}) {
-  const [client, setClient] = useState<ClientDetail | null>(null);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [saved, setSaved] = useState(false);
-
-  const load = useCallback(() => {
-    api<ClientDetail>(`/clients/${id}`).then(setClient).catch((e) => setError(e.message));
-  }, [id]);
-  useEffect(() => { load(); }, [load]);
-
-  const run = async (p: Promise<unknown>) => {
-    setError("");
-    try {
-      await p;
-      load();
-      onChanged();
-      return true;
-    } catch (e) {
-      setError((e as Error).message);
-      return false;
-    }
-  };
-
-  async function save(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    setBusy(true);
-    setSaved(false);
-    const ok = await run(api(`/clients/${id}`, { method: "PATCH", body: clientBody(new FormData(e.currentTarget)) }));
-    setBusy(false);
-    setSaved(ok);
-  }
-
-  async function addContact(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const form = e.currentTarget;
-    const f = new FormData(form);
-    const ok = await run(api(`/clients/${id}/contacts`, {
-      method: "POST",
-      body: {
-        name: str(f.get("name")), role: str(f.get("role")), phone: str(f.get("phone")),
-        whatsappOptIn: f.get("whatsappOptIn") === "on",
-        receivesBills: f.get("receivesBills") === "on",
-      },
-    }));
-    if (ok) form.reset();
-  }
-
-  return (
-    <Modal title={client?.name ?? "Client"} onClose={onClose}>
-      {!client ? (
-        error ? <ErrorBox text={error} /> : <p className="text-mut">Loading…</p>
-      ) : (
-        <div className="flex flex-col gap-7">
-          <form key={client.id} onSubmit={save} className="flex flex-col gap-4">
-            <ClientFields c={client} disabled={!canWrite} />
-            {canWrite && (
-              <div className="flex items-center gap-3">
-                <button className="btn btn-pri flex-1" disabled={busy}>{busy ? "Saving…" : "Save changes"}</button>
-                <button
-                  type="button"
-                  className={`btn btn-ghost ${client.active ? "!text-urgfg" : ""}`}
-                  onClick={() => run(api(`/clients/${id}`, { method: "PATCH", body: { active: !client.active } }))}
-                >
-                  {client.active ? "Archive" : "Restore"}
-                </button>
-              </div>
-            )}
-            {saved && !error && <p className="text-sm text-pri flex items-center gap-1.5"><Icon name="check" size={15} />Saved</p>}
-          </form>
-
-          <section>
-            <div className="flex items-center gap-2">
-              <h3 className="font-semibold text-[14px]">Contacts</h3>
-              <span className="pill !h-5 !px-2 !text-[11px]">{client.contacts.length}</span>
-            </div>
-            {client.contacts.length === 0 && (
-              <p className="text-sm text-mut mt-2">No contacts yet. Add the person who places orders and the one who gets bills.</p>
-            )}
-            <ul className="mt-2 divide-y divide-line">
-              {client.contacts.map((p) => (
-                <li key={p.id} className="py-3 flex items-start gap-3">
-                  <div className="min-w-0 flex-1">
-                    <div className="font-semibold text-sm">{p.name}{p.role && <span className="text-mut font-normal"> · {p.role}</span>}</div>
-                    <div className="text-[13px] text-mut">{p.phone || "No phone"}</div>
-                    <div className="flex flex-wrap gap-1.5 mt-1.5">
-                      <span className={`pill !h-5 !text-[11px] ${p.whatsappOptIn ? "pill-ok" : ""}`}>{p.whatsappOptIn ? "WhatsApp opt-in" : "No WhatsApp opt-in"}</span>
-                      {p.receivesUpdates && <span className="pill !h-5 !text-[11px]">Updates</span>}
-                      {p.receivesBills && <span className="pill !h-5 !text-[11px]">Bills</span>}
-                    </div>
-                  </div>
-                  {canWrite && (
-                    <button
-                      aria-label={`Remove ${p.name}`}
-                      className="grid place-items-center w-8 h-8 rounded-lg text-mut hover:bg-s2 hover:text-urgfg"
-                      onClick={() => { if (confirm(`Remove ${p.name} from ${client.name}?`)) run(api(`/contacts/${p.id}`, { method: "DELETE" })); }}
-                    >
-                      <Icon name="x" size={16} />
-                    </button>
-                  )}
-                </li>
-              ))}
-            </ul>
-            {canWrite && (
-              <form onSubmit={addContact} className="mt-3 rounded-xl border border-line bg-bg p-4 flex flex-col gap-3">
-                <div className="lbl">Add a contact</div>
-                <input name="name" required minLength={2} className="inp" placeholder="Name" aria-label="Contact name" />
-                <div className="grid grid-cols-2 gap-3">
-                  <input name="role" className="inp" placeholder="Role, e.g. owner" aria-label="Role" />
-                  <input name="phone" type="tel" className="inp" placeholder="Phone" aria-label="Phone" />
-                </div>
-                <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
-                  <label className="flex items-center gap-2"><input type="checkbox" name="whatsappOptIn" className="accent-pri" />WhatsApp opt-in</label>
-                  <label className="flex items-center gap-2"><input type="checkbox" name="receivesBills" className="accent-pri" />Gets bills</label>
-                </div>
-                <button className="btn btn-sm self-start"><Icon name="plus" size={15} />Add contact</button>
-              </form>
-            )}
-          </section>
-          <ErrorBox text={error} />
-        </div>
+      {data.due.length > 0 && (
+        <ul className="divide-y divide-line max-h-64 overflow-y-auto">
+          {data.due.map((f) => (
+            <li key={f.id} className="px-4 py-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+              <Link href={`/app/crm/${f.clientId}`} className="font-semibold text-[13.5px] hover:text-pri">{f.client}</Link>
+              <span className="text-[13.5px] min-w-0 flex-1 basis-48 break-words">{f.title}</span>
+              <DuePill f={f} today={data.today} />
+              <button className="btn btn-sm btn-ghost" onClick={() => onDone(f.id)}><Icon name="check" size={14} />Done</button>
+            </li>
+          ))}
+        </ul>
       )}
-    </Modal>
+    </section>
   );
 }
 
@@ -221,6 +55,7 @@ function Empty({ icon, title, text, action }: { icon: string; title: string; tex
 
 export default function CrmView() {
   const { session } = useSession();
+  const router = useRouter();
   const canWrite = session.user.role === "tenant_admin" || session.user.role === "manager";
   const [tab, setTab] = useState<"clients" | "items">("clients");
   const [clients, setClients] = useState<Client[] | null>(null);
@@ -230,13 +65,26 @@ export default function CrmView() {
   const [formError, setFormError] = useState("");
   const [busy, setBusy] = useState(false);
   const [adding, setAdding] = useState<"client" | "item" | null>(null);
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [mine, setMine] = useState<MyFollowUps | null>(null);
+  const openClient = (id: string) => router.push(`/app/crm/${id}`);
 
   const load = useCallback(() => {
     api<Client[]>("/clients").then(setClients).catch((e) => setError(e.message));
     api<Item[]>("/items").then(setItems).catch((e) => setError(e.message));
+    api<MyFollowUps>("/follow-ups/mine").then(setMine).catch((e) => setError(e.message));
   }, []);
   useEffect(() => { load(); }, [load]);
+
+  // older links pointed at /app/crm?client=ID: send them to the client's own page
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("client");
+    if (id) router.replace(`/app/crm/${encodeURIComponent(id)}`);
+  }, [router]);
+
+  const markDone = (id: string) => {
+    setError("");
+    api(`/follow-ups/${id}/done`, { method: "POST" }).then(load).catch((e) => setError(e.message));
+  };
 
   async function submit(e: FormEvent<HTMLFormElement>, path: string, body: unknown) {
     e.preventDefault();
@@ -280,6 +128,8 @@ export default function CrmView() {
       <main className="p-4 sm:p-6 w-full flex flex-col gap-5">
         {error && <div role="alert" className="rounded-xl border border-urg/40 bg-urg/10 px-4 py-3 text-sm text-urgfg">{error}</div>}
 
+        {mine && (clients?.length ?? 0) > 0 && <MyDue data={mine} onDone={markDone} />}
+
         <div className="flex flex-wrap items-center gap-3">
           <div role="tablist" className="flex gap-1 p-1 rounded-xl bg-s1 border border-line w-max">
             {(["clients", "items"] as const).map((t) => (
@@ -311,9 +161,9 @@ export default function CrmView() {
                   {!shownClients && <tr><td colSpan={7} className="text-mut">Loading…</td></tr>}
                   {shownClients?.length === 0 && <tr><td colSpan={7} className="text-mut">Nothing matches &ldquo;{q}&rdquo;.</td></tr>}
                   {shownClients?.map((c) => (
-                    <tr key={c.id} onClick={() => setOpenId(c.id)} className={`cursor-pointer hover:bg-s2/50 ${c.active ? "" : "opacity-55"}`}>
+                    <tr key={c.id} onClick={() => openClient(c.id)} className={`cursor-pointer hover:bg-s2/50 ${c.active ? "" : "opacity-55"}`}>
                       <td>
-                        <button className="font-semibold text-left hover:text-pri" onClick={(e) => { e.stopPropagation(); setOpenId(c.id); }}>{c.name}</button>
+                        <Link href={`/app/crm/${c.id}`} className="font-semibold hover:text-pri" onClick={(e) => e.stopPropagation()}>{c.name}</Link>
                         {c.tags.length > 0 && <div className="text-[13px] text-mut">{c.tags.join(" · ")}</div>}
                       </td>
                       <td className="font-mono text-[13px]">{c.gstin || <span className="pill pill-att !h-[22px] font-sans">Missing</span>}</td>
@@ -402,8 +252,6 @@ export default function CrmView() {
           </form>
         </Modal>
       )}
-
-      {openId && <ClientDetailModal id={openId} canWrite={canWrite} onClose={() => setOpenId(null)} onChanged={load} />}
     </>
   );
 }

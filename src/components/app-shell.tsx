@@ -37,7 +37,7 @@ function NavLink({ href, icon, label, active, onClick }: {
 }
 
 function Shell({ children }: { children: React.ReactNode }) {
-  const { session, logout } = useSession();
+  const { session, logout, openAccount } = useSession();
   const path = usePathname();
   const [drawer, setDrawer] = useState(false);
   const tenant = session.tenant!;
@@ -79,15 +79,17 @@ function Shell({ children }: { children: React.ReactNode }) {
             {g.items.map(link)}
           </div>
         ))}
-        {isAdmin && (
+        {(isAdmin || session.user.role === "manager") && (
           <div role="group" aria-label="Manage" className="flex flex-col gap-px">
             {heading("Manage")}
-            <NavLink onClick={close} href="/app/team" icon="shield" label="Team & roles" active={path === "/app/team"} />
-            <NavLink onClick={close} href="/app/settings" icon="gear" label="Settings" active={path === "/app/settings"} />
+            {isAdmin && <NavLink onClick={close} href="/app/team" icon="shield" label="Team & roles" active={path === "/app/team"} />}
+            {isAdmin && <NavLink onClick={close} href="/app/settings" icon="gear" label="Settings" active={path === "/app/settings"} />}
+            {isAdmin && <NavLink onClick={close} href="/app/activity" icon="clock" label="Activity log" active={path === "/app/activity"} />}
+            <NavLink onClick={close} href="/app/import" icon="inbox" label="Import" active={path === "/app/import"} />
           </div>
         )}
       </nav>
-      <div className="mt-auto pt-3 border-t border-line flex items-center gap-2.5 px-1 flex-none">
+      <div className="mt-auto pt-3 border-t border-line flex items-center gap-1.5 px-1 flex-none">
         <span className="grid place-items-center w-7 h-7 rounded-full bg-pri/10 font-semibold text-[11px] text-pri flex-none">
           {session.user.name.split(" ").map((w) => w[0]).slice(0, 2).join("").toUpperCase()}
         </span>
@@ -95,6 +97,9 @@ function Shell({ children }: { children: React.ReactNode }) {
           <div className="text-[13px] font-medium truncate">{session.user.name}</div>
           <div className="text-[11.5px] text-mut truncate">{ROLE_LABEL[session.user.role]}</div>
         </div>
+        <button onClick={() => { close(); openAccount(); }} aria-label="Change password" title="Change password" className="grid place-items-center w-7 h-7 flex-none rounded-md text-mut hover:bg-s2 hover:text-fg">
+          <Icon name="shield" size={15} />
+        </button>
         <button onClick={logout} aria-label="Log out" title="Log out" className="grid place-items-center w-7 h-7 rounded-md text-mut hover:bg-s2 hover:text-fg">
           <Icon name="logout" size={15} />
         </button>

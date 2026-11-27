@@ -1,6 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { CopyLink } from "@/components/auth-shell";
 import { Icon, Logo } from "@/components/icons";
 import { Modal } from "@/components/modal";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -21,6 +23,47 @@ interface Overview { tenants: number; active: number; suspended: number; users: 
 
 const PLANS = ["trial", "starter", "growth", "pro"];
 const date = (iso: string) => new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+
+/** For a farm admin who is locked out while email is not set up. */
+function ResetLink({ tenantId, adminEmail }: { tenantId: string; adminEmail: string }) {
+  const [email, setEmail] = useState(adminEmail);
+  const [result, setResult] = useState<{ link: string; email: string } | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function make(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    setResult(null);
+    try {
+      setResult(await api<{ link: string; email: string }>("/auth/admin/reset-link", { method: "POST", body: { tenantId, email } }));
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={make} className="flex flex-col gap-2">
+      <span className="lbl">Locked-out farm admin</span>
+      <div className="flex gap-2">
+        <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} aria-label="Admin's email" className="inp flex-1 min-w-0" />
+        <button className="btn btn-ghost" disabled={busy}>{busy ? "Creating…" : "Create reset link"}</button>
+      </div>
+      {error && <p role="alert" className="text-sm text-urgfg">{error}</p>}
+      {result && (
+        <>
+          <CopyLink link={result.link} />
+          <p className="text-[13px] text-mut">
+            Shown only now. Send it privately to {result.email}, after checking it is really them: whoever has it can set the password. Works once, for 1 hour.
+          </p>
+        </>
+      )}
+    </form>
+  );
+}
 
 export default function AdminPage() {
   const { session, logout } = useSession();
@@ -95,6 +138,7 @@ export default function AdminPage() {
         <div className="px-4 sm:px-8 h-[52px] flex items-center gap-4">
           <Logo size={30} />
           <span className="pill pill-pri">Super admin</span>
+          <Link href="/admin/whatsapp" className="btn btn-ghost btn-sm">WhatsApp</Link>
           <span className="ml-auto text-sm text-mut hidden sm:block">{session.user.email}</span>
           <ThemeToggle className="" />
           <button onClick={logout} className="btn btn-ghost btn-sm"><Icon name="logout" size={16} />Log out</button>
@@ -202,6 +246,8 @@ export default function AdminPage() {
                 </button>
               </div>
             </div>
+
+            <ResetLink key={editing.id} tenantId={editing.id} adminEmail={editing.admin?.email ?? ""} />
 
             <div>
               <div className="lbl">Modules this farm can use</div>

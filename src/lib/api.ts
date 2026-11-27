@@ -1,11 +1,35 @@
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api";
-const TOKEN_KEY = "layerone.token";
+/**
+ * The browser calls the website's own /api path, which next.config.ts forwards
+ * to the backend. That keeps the session cookie first-party. (NEXT_PUBLIC_API_URL
+ * stays the backend's full address, for things used outside the browser.)
+ */
+const API_URL = "/api";
 
-export const token = {
-  get: () => (typeof window === "undefined" ? null : localStorage.getItem(TOKEN_KEY)),
-  set: (t: string) => localStorage.setItem(TOKEN_KEY, t),
-  clear: () => localStorage.removeItem(TOKEN_KEY),
+/** Older versions kept the session token here, where any script could read it. */
+if (typeof window !== "undefined") {
+  try {
+    localStorage.removeItem("layerone.token");
+  } catch {
+    /* storage blocked: there is nothing to remove */
+  }
+}
+
+/**
+ * @deprecated The session is an httpOnly cookie that scripts cannot read, so
+ * there is no token here any more: use api(), apiFetch() or downloadFile().
+ * Kept only so older imports still compile.
+ */
+export const token: { get: () => string | null; set: (t: string) => void; clear: () => void } = {
+  get: () => null,
+  set: () => {},
+  clear: () => {},
 };
+
+/** Sent with every call: the server requires it before trusting the cookie (CSRF protection). */
+const APP_HEADERS = { "X-Requested-With": "layerone" };
+
+const OFFLINE = "Can't reach the server. Check your connection and try again.";
+const WAKING = "The server is waking up. This can take about a minute, please try again.";
 
 export class ApiError extends Error {
   constructor(
@@ -16,26 +40,30 @@ export class ApiError extends Error {
   }
 }
 
+function failure(res: Response, data: { message?: string | string[] } | null) {
+  const msg = Array.isArray(data?.message) ? data.message[0] : data?.message;
+  // a 5xx without our JSON comes from the proxy or the host while the server starts
+  return new ApiError(msg || (res.status >= 500 ? WAKING : "Something went wrong"), res.status);
+}
+
 export async function api<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
-  const t = token.get();
   let res: Response;
   try {
     res = await fetch(`${API_URL}${path}`, {
       method: init.method ?? "GET",
       headers: {
+        ...APP_HEADERS,
         ...(init.body !== undefined ? { "Content-Type": "application/json" } : {}),
-        ...(t ? { Authorization: `Bearer ${t}` } : {}),
       },
       body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
     });
   } catch {
-    throw new ApiError("Can't reach the server. Check your connection and try again.", 0);
+    throw new ApiError(OFFLINE, 0);
   }
   const data = await res.json().catch(() => null);
-  if (!res.ok) {
-    const msg = Array.isArray(data?.message) ? data.message[0] : data?.message;
-    throw new ApiError(msg || "Something went wrong", res.status);
-  }
+  if (!res.ok) throw failure(res, data);
+  // the host's "starting up" page arrives as a successful HTML answer
+  if (data === null && res.headers.get("content-type")?.includes("text/html")) throw new ApiError(WAKING, 503);
   return data as T;
 }
 
@@ -52,7 +80,9 @@ export const ROLE_LABEL: Record<Role, string> = {
 };
 
 export interface Session {
-  user: { id: string; name: string; email: string; role: Role };
+  user: { id: string; name: string; email: string; role: Role; emailVerified?: boolean };
+  /** Whether the server can send email. */
+  emailAvailable?: boolean;
   tenant: {
     id: string;
     name: string;
@@ -80,3 +110,34 @@ export const MODULE_NAV: { key: string; label: string; icon: string; path: strin
 ];
 
 export const inr = (n: number) => "₹" + Math.round(n).toLocaleString("en-IN");
+
+/**
+ * Authenticated request that returns the raw Response: for file uploads
+ * (pass a FormData as `body`; do not set Content-Type) and file downloads.
+ * Throws ApiError with the server's message when the response is not OK.
+ */
+export async function apiFetch(path: string, init: { method?: string; body?: FormData } = {}): Promise<Response> {
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}${path}`, {
+      method: init.method ?? "GET",
+      headers: APP_HEADERS,
+      body: init.body,
+    });
+  } catch {
+    throw new ApiError(OFFLINE, 0);
+  }
+  if (!res.ok) throw failure(res, await res.json().catch(() => null));
+  return res;
+}
+
+/** Fetches a file with the session and saves it under `filename`. */
+export async function downloadFile(path: string, filename: string) {
+  const blob = await (await apiFetch(path)).blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}

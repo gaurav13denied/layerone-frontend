@@ -7,6 +7,7 @@ import { api } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { NewOrderDialog, type OrdersMeta } from "./new-order";
 import { OrderDrawer, type OrderRow } from "./order-detail";
+import { Paperclip } from "./po-file";
 import {
   Banner, DuePill, Empty, Kpi, KpiSkeleton, MarkerCell, NeedsCrm, ORDER_STATUS, STAGES,
   addDays, type ClientLite, type ItemLite,
@@ -47,6 +48,9 @@ export default function OrdersView() {
   const [q, setQ] = useState("");
   const [adding, setAdding] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
+  /** Shown in the order just saved, e.g. when its PO file did not upload. */
+  const [openNotice, setOpenNotice] = useState("");
+  const openOrder = (id: string, notice = "") => { setOpenNotice(notice); setOpenId(id); };
 
   const today = meta?.today;
   const load = useCallback(() => {
@@ -154,9 +158,12 @@ export default function OrdersView() {
                       const st = ORDER_STATUS[o.status] ?? ORDER_STATUS.open;
                       const dim = o.status === "cancelled" ? "opacity-55" : "";
                       return (
-                        <tr key={o.id} onClick={() => setOpenId(o.id)} className={`cursor-pointer ${dim}`}>
+                        <tr key={o.id} onClick={() => openOrder(o.id)} className={`cursor-pointer ${dim}`}>
                           <td className="max-w-[280px]">
-                            <button className="font-semibold text-left hover:text-pri" onClick={(e) => { e.stopPropagation(); setOpenId(o.id); }}>{o.ref}</button>
+                            <button className="font-semibold text-left hover:text-pri" onClick={(e) => { e.stopPropagation(); openOrder(o.id); }}>{o.ref}</button>
+                            {o.hasPoFile && (
+                              <span className="inline-block align-middle ml-1.5 text-mut" role="img" aria-label="PO file attached" title="PO file attached"><Paperclip /></span>
+                            )}
                             <div className="text-[12px] text-mut truncate">
                               {o.items.slice(0, 2).join(", ")}{o.items.length > 2 && ` +${o.items.length - 2}`} · {o.ordered.toLocaleString("en-IN")} pcs · <span className="capitalize">{o.type}</span>
                             </div>
@@ -178,10 +185,10 @@ export default function OrdersView() {
 
       {adding && meta && clients && items && (
         <NewOrderDialog meta={meta} clients={clients} items={items} onClose={() => setAdding(false)}
-          onSaved={(id) => { setAdding(false); load(); setOpenId(id); }} />
+          onSaved={(id, notice) => { setAdding(false); load(); openOrder(id, notice); }} />
       )}
       {openId && meta && (
-        <OrderDrawer id={openId} meta={meta} canEdit={canEdit} canHarvest={canHarvest} onClose={() => setOpenId(null)} onChanged={load} />
+        <OrderDrawer key={openId} id={openId} meta={meta} items={items ?? []} notice={openNotice} canEdit={canEdit} canHarvest={canHarvest} onClose={() => setOpenId(null)} onChanged={load} />
       )}
     </>
   );

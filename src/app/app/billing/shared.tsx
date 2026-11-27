@@ -1,6 +1,6 @@
 "use client";
 
-import { ApiError, token } from "@/lib/api";
+import { apiFetch } from "@/lib/api";
 import type { Share } from "../orders/shared";
 
 /* ---------- types: what the Billing API sends ---------- */
@@ -84,24 +84,9 @@ export function PaidPill({ bill }: { bill: Pick<BillRow, "status" | "paidStatus"
 }
 
 /* ---------- the routes that answer with a document, not JSON ----------
- * They need the bearer token like everything else, so a plain link will not
- * do: fetch with the token, then hand the browser a Blob. */
+ * Fetched with the session, then handed to the browser as a Blob. */
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api";
-
-async function fetchText(path: string): Promise<string> {
-  let res: Response;
-  try {
-    res = await fetch(`${API_URL}${path}`, { headers: { Authorization: `Bearer ${token.get() ?? ""}` } });
-  } catch {
-    throw new ApiError("Can't reach the server. Check your connection and try again.", 0);
-  }
-  if (!res.ok) {
-    const data = await res.json().catch(() => null);
-    throw new ApiError((Array.isArray(data?.message) ? data.message[0] : data?.message) || "Something went wrong", res.status);
-  }
-  return res.text();
-}
+const fetchText = async (path: string) => (await apiFetch(path)).text();
 
 /** Opens a print-ready page (bill or statement) in a new tab and brings up the Print / Save as PDF dialog. */
 export async function openPrintable(path: string) {
